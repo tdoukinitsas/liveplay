@@ -1177,7 +1177,8 @@
       "grHint": "Limiter'ın şu anda çıkışı ne kadar kıstığı",
       "ceiling": "Tavan",
       "settingsHint": "Limiter'ı Ayarlar › Ses ve Ölçüm bölümünden açıp kapatın. Tavan, Çıkış Hedefi'nden gelir."
-    }
+    },
+    "phoneFineHint": "Tap for fine steps"
   },
   "migration": {
     "title": "Bu proje LivePlay'in daha eski bir sürümünde oluşturulmuştu ve güncellendi.",

@@ -1225,7 +1225,8 @@
       "grHint": "How much the limiter is reducing the output right now",
       "ceiling": "Ceiling",
       "settingsHint": "Turn the limiter on or off in Settings › Audio & Metering. The ceiling comes from the output target."
-    }
+    },
+    "phoneFineHint": "Tap for fine steps"
   },
   "migration": {
     "title": "This project was made in an earlier version of LivePlay and has been updated.",
