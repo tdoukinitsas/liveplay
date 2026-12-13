@@ -46,6 +46,7 @@ if (!process.argv[3]) {
   fs.mkdirSync(path.join(WEB_ROOT, '_nuxt'), { recursive: true });
   fs.writeFileSync(path.join(WEB_ROOT, 'index.html'), '<!doctype html><title>LivePlay</title>');
   fs.writeFileSync(path.join(WEB_ROOT, '_nuxt', 'app.js'), 'console.log(1)');
+  fs.writeFileSync(path.join(WEB_ROOT, 'logo@web.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
   fs.writeFileSync(path.join(WEB_ROOT, 'manifest.webmanifest'), '{}');
 }
 
@@ -167,6 +168,12 @@ const close = c => { try { c && c.ws && c.ws.close(); } catch { /* gone */ } };
     ok('on: client route falls back to index', r.status === 200 && String(r.body).includes('LivePlay'));
     r = await req('/missing.js');
     ok('on: missing asset is 404', r.status === 404);
+    ok('on: a 404 is never kept (a proxy would cache it for hours)',
+       (r.headers.get('cache-control') || '') === 'no-store');
+    r = await req('/logo@web.svg');
+    ok('on: @ in a file name', r.status === 200, `status ${r.status}`);
+    r = await req('/logo%40web.svg');
+    ok('on: @ escaped by a proxy (%40)', r.status === 200, `status ${r.status}`);
     r = await raw('/..%2f..%2fetc%2fpasswd');
     ok('on: encoded traversal refused', r.status === 404, `status ${r.status}`);
     r = await raw('/../../etc/passwd');
