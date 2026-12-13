@@ -102,12 +102,12 @@ On a phone the window shows one pane at a time, with GO and Stop at the bottom a
 
 #### Away from the venue (Cloudflare Tunnel)
 
-Phones can keep working over mobile data through a [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/). The show computer connects out to Cloudflare, so no router port is opened. Under **Settings → Phone Remote → Away from the venue**, choose:
+Phones can keep working over mobile data through a [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/). The show computer connects out to Cloudflare, so no router port is opened. You need a Cloudflare account with your own domain; Cloudflare's account-less quick tunnels (a random `trycloudflare.com` address) are not offered.
 
-- **Quick tunnel**: no account. You get a random `https://….trycloudflare.com` address, which changes every time the tunnel starts.
-- **My own tunnel and domain**: create a tunnel in the Cloudflare dashboard (Zero Trust → Networks → Tunnels) with a public host name whose service is type **HTTP** (not HTTPS), URL `localhost:4480`, then enter that host name and the tunnel's token. Only run the tunnel from LivePlay: don't also install the connector the dashboard offers (`cloudflared service install`). If the route points anywhere else, phones get error 502, and Settings says what the dashboard has instead. The address stays the same across restarts.
+1. In the Cloudflare dashboard (Zero Trust → Networks → Tunnels), create a tunnel with a public host name whose service is type **HTTP** (not HTTPS), URL `localhost:4480`. Only run the tunnel from LivePlay: don't also install the connector the dashboard offers (`cloudflared service install`). If the route points anywhere else, phones get error 502, and Settings says what the dashboard has instead.
+2. Under **Settings → Phone Remote → Away from the venue**, enter that host name and the tunnel's token, and click **Save**. The address stays the same across restarts.
 
-Then click **Start tunnel**. On first use LivePlay downloads Cloudflare's `cloudflared` and runs it only if its SHA-256 matches the checksum pinned in the app. The token is stored encrypted with the computer's keychain. While the tunnel runs, the computer does not sleep; if `cloudflared` stops, it is restarted. It stops when LivePlay quits and starts again with LivePlay.
+Then click **Start tunnel**; it stays greyed out until a host name and token are saved. On first use LivePlay downloads Cloudflare's `cloudflared` and runs it only if its SHA-256 matches the checksum pinned in the app. The token is stored encrypted with the computer's keychain. While the tunnel runs, the computer does not sleep; if `cloudflared` stops, it is restarted. It stops when LivePlay quits and starts again with LivePlay.
 
 The tunnel **only works with accounts**: every phone signs in with its account at the tunnel's address. Without accounts the server lets nothing through the tunnel except the sign-in page, which says to set up an account first, and **Start tunnel** stays greyed out. Turning accounts off while the tunnel runs disconnects every phone using it.
 

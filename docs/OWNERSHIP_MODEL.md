@@ -81,7 +81,7 @@ Supported compatibility fields are accepted/constrained by the current loaders a
 | Show Mode | `localStorage['liveplay-ui-mode']` |
 | Whether this device follows the server's Show Mode (`'1'`/`'0'`; unset follows on the desktop and not in a browser) | `localStorage['liveplay-follow-show-mode']` |
 | A phone's account token (phone remote with accounts on); one per address, so the tunnel's address has its own sign-in | `localStorage['liveplay.authToken']` of that browser |
-| Phone-remote tunnel: on/off, quick or named, host name, and the named tunnel's token encrypted with `safeStorage` | `userData/liveplay-tunnel.json` (mode 0600) |
+| Phone-remote tunnel: on/off, host name, and the tunnel's token encrypted with `safeStorage` | `userData/liveplay-tunnel.json` (mode 0600) |
 | The verified `cloudflared` binary, one folder per pinned version | `userData/cloudflared/<version>/` |
 | Locale fallback | `localStorage['liveplay-locale']` |
 | MIDI configuration | `userData/midi-config.json` |
