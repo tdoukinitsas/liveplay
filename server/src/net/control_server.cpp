@@ -1109,6 +1109,12 @@ void AuthGuard::after_handle(crow::request& req, crow::response& res, context& c
         }
     }
     set_once("Access-Control-Allow-Origin", g_cors_allow_origin);
+    // No error is ever kept by a cache. Without a Cache-Control of its own,
+    // Cloudflare stamps a four-hour max-age on a 404 and serves it to every
+    // phone after the server has the file. The catch-all says no-store
+    // itself; this covers the answers it never sees: Crow's own 404s and 405s
+    // (a HEAD for a renderer file is one) and the auth guard's refusals.
+    if (res.code >= 400) set_once("Cache-Control", "no-store");
     if (req.method == crow::HTTPMethod::Options) {
         // Explicit lists, not "*": a wildcard Allow-Headers does not cover
         // Authorization, which every call carries once accounts exist.
