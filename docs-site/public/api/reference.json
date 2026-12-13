@@ -22,7 +22,7 @@
           "internal error"
         ]
       ],
-      "sourceLine": 2028
+      "sourceLine": 2529
     },
     {
       "methods": [
@@ -41,7 +41,7 @@
       },
       "notes": "isLocal describes the socket peer; it does not exempt a caller from authentication.",
       "errors": [],
-      "sourceLine": 2040
+      "sourceLine": 2541
     },
     {
       "methods": [
@@ -76,7 +76,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 2066,
+      "sourceLine": 2567,
       "responseSchema": "ClientSession[]"
     },
     {
@@ -98,7 +98,7 @@
       },
       "notes": "setupRequired means there are no accounts, not merely that login is disabled.",
       "errors": [],
-      "sourceLine": 2143
+      "sourceLine": 2644
     },
     {
       "methods": [
@@ -170,7 +170,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 2257
+      "sourceLine": 2756
     },
     {
       "methods": [
@@ -195,7 +195,7 @@
       },
       "notes": "With authentication disabled: {\"authRequired\":false,\"user\":null}. kind is user or token. avatar is the account's picture as a data URL, or null (always null for an API token).",
       "errors": [],
-      "sourceLine": 2311
+      "sourceLine": 2812
     },
     {
       "methods": [
@@ -257,7 +257,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 2424
+      "sourceLine": 2868
     },
     {
       "methods": [
@@ -289,7 +289,7 @@
           "the user store could not be written"
         ]
       ],
-      "sourceLine": 2437
+      "sourceLine": 2881
     },
     {
       "methods": [
@@ -316,7 +316,7 @@
           "User/token store refusal; see endpoint notes for conditions."
         ]
       ],
-      "sourceLine": 2334
+      "sourceLine": 2890
     },
     {
       "methods": [
@@ -401,7 +401,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 2188
+      "sourceLine": 2689
     },
     {
       "methods": [
@@ -416,13 +416,15 @@
       "request": null,
       "response": {
         "enabled": true,
-        "paired": false,
-        "pairingRequired": true,
-        "pinLength": 6
+        "paired": true,
+        "pairingRequired": false,
+        "pinLength": 6,
+        "viaTunnel": false,
+        "tunnelUrl": "https://remote.example.org"
       },
-      "notes": "Send the device token as Authorization: Bearer to learn whether it is still valid (paired). pairingRequired is true only while remote access is on, accounts are off, and the request carries a web Origin from another device without a valid device token. Never reveals the PIN.",
+      "notes": "Send the device token as Authorization: Bearer to learn whether it is still valid (paired). pairingRequired is true only while remote access is on, accounts are off, and the request carries a web Origin from another device without a valid device token. Never reveals the PIN. A request that came through the Cloudflare Tunnel (Cf-Connecting-Ip or Cf-Ray, or Host equal to the tunnel host) has viaTunnel true and pinLength 0: the PIN is not accepted there. tunnelUrl is present only while a tunnel host is set, and only for a paired device or this machine.",
       "errors": [],
-      "sourceLine": 2907
+      "sourceLine": 2948
     },
     {
       "methods": [
@@ -467,6 +469,10 @@
           "remote access is off"
         ],
         [
+          "403",
+          "the PIN only works on the venue network: pair there first, or scan a one-time code on the show computer (through the tunnel)"
+        ],
+        [
           "409",
           "this server uses accounts: sign in instead"
         ],
@@ -491,7 +497,110 @@
           "too many wrong PINs (Retry-After and retryAfter in seconds)"
         ]
       ],
-      "sourceLine": 2925
+      "sourceLine": 2977
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/remote/handover",
+      "title": "Get a one-time code onto the tunnel address",
+      "category": "Server and authentication",
+      "auth": "User",
+      "apiToken": "No",
+      "fields": [],
+      "request": {},
+      "response": {
+        "code": "lph1_<43 characters>",
+        "expiresIn": 120,
+        "url": "https://remote.example.org/#handover=lph1_<43 characters>"
+      },
+      "notes": "For a phone paired on the venue Wi-Fi that wants to carry on through the tunnel, and for the show computer's one-time QR code. Only this machine or a valid paired-device token may ask. The code is held as a hash only, in memory, works once and for 120 s; at most 16 are outstanding (the oldest is dropped). It goes in the URL fragment, which browsers never send, so it stays out of server, proxy and Cloudflare logs.",
+      "errors": [
+        [
+          "403",
+          "remote access is off"
+        ],
+        [
+          "409",
+          "this server uses accounts: sign in instead"
+        ],
+        [
+          "403",
+          "only a paired device or the show computer can ask for a one-time code"
+        ],
+        [
+          "409",
+          "no tunnel is running"
+        ]
+      ],
+      "sourceLine": 3035
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/remote/redeem",
+      "title": "Pair a browser with a one-time code",
+      "category": "Server and authentication",
+      "auth": "Public",
+      "apiToken": "Yes",
+      "fields": [
+        [
+          "code",
+          "string",
+          "Yes",
+          "-",
+          "The lph1_ code from /api/remote/handover."
+        ],
+        [
+          "deviceName",
+          "string",
+          "No",
+          "\"Phone\"",
+          "As for /api/remote/pair."
+        ]
+      ],
+      "request": {
+        "code": "lph1_<43 characters>",
+        "deviceName": "Safari on iPhone"
+      },
+      "response": {
+        "token": "lpd1_<id>.<secret>",
+        "device": {
+          "id": "9a7b01",
+          "name": "Safari on iPhone",
+          "away": true
+        }
+      },
+      "notes": "The way a device pairs through the Cloudflare Tunnel, where the PIN is refused. The device it creates is marked away and lasts like any other pairing (90 days unused). Invalid codes are throttled per address like PINs. Broadcasts remote_changed on success.",
+      "errors": [
+        [
+          "403",
+          "remote access is off"
+        ],
+        [
+          "409",
+          "this server uses accounts: sign in instead"
+        ],
+        [
+          "400",
+          "expected {\"code\": \"…\"}"
+        ],
+        [
+          "400",
+          "too long"
+        ],
+        [
+          "401",
+          "this code is not valid (any more)"
+        ],
+        [
+          "429",
+          "too many invalid codes (Retry-After and retryAfter in seconds)"
+        ]
+      ],
+      "sourceLine": 3065
     },
     {
       "methods": [
@@ -521,9 +630,11 @@
             "id": "d3f1c2",
             "name": "Safari on iPhone",
             "createdAt": 1796000000,
-            "lastUsedAt": 1796003600
+            "lastUsedAt": 1796003600,
+            "away": false
           }
-        ]
+        ],
+        "tunnelHost": null
       },
       "notes": "Only this machine (a loopback peer with a loopback Host and no forwarding headers) may manage phone remote while accounts are off; with accounts on, an administrator. A paired device never may. Includes the PIN, so it is never served to anyone else.",
       "errors": [
@@ -532,7 +643,7 @@
           "phone remote can only be set up on the computer running the server"
         ]
       ],
-      "sourceLine": 2975
+      "sourceLine": 3114
     },
     {
       "methods": [
@@ -571,6 +682,13 @@
           "No",
           "[]",
           "Extra Host names to answer to while remote access is on (for a reverse proxy)."
+        ],
+        [
+          "tunnelHost",
+          "string|null",
+          "No",
+          "null",
+          "The Cloudflare Tunnel's host name while one runs (the desktop app sets it), or null when it stops. A DNS name, never an IP. It joins the Host allow-list; a change voids outstanding one-time codes."
         ]
       ],
       "request": {
@@ -594,11 +712,13 @@
             "id": "d3f1c2",
             "name": "Safari on iPhone",
             "createdAt": 1796000000,
-            "lastUsedAt": 1796003600
+            "lastUsedAt": 1796003600,
+            "away": false
           }
-        ]
+        ],
+        "tunnelHost": null
       },
-      "notes": "Only this machine (a loopback peer with a loopback Host and no forwarding headers) may manage phone remote while accounts are off; with accounts on, an administrator. A paired device never may. Every field is validated before anything changes. While remote access is on, any request whose Host is not an IP literal, localhost, this machine's name or an allowed host is refused with 403. Broadcasts remote_changed.",
+      "notes": "Only this machine (a loopback peer with a loopback Host and no forwarding headers) may manage phone remote while accounts are off; with accounts on, an administrator. A paired device never may. Every field is validated before anything changes. While remote access is on, any request whose Host is not an IP literal, localhost, this machine's name or an allowed host is refused with 403. Broadcasts remote_changed. Every request through the tunnel needs a device token or an account, whatever its Origin; with remote access off the tunnel is refused entirely.",
       "errors": [
         [
           "403",
@@ -643,9 +763,17 @@
         [
           "500",
           "could not write remote-access.json"
+        ],
+        [
+          "400",
+          "tunnelHost: expected a string or null"
+        ],
+        [
+          "400",
+          "tunnelHost: expected a host name"
         ]
       ],
-      "sourceLine": 2983
+      "sourceLine": 3122
     },
     {
       "methods": [
@@ -675,9 +803,11 @@
             "id": "d3f1c2",
             "name": "Safari on iPhone",
             "createdAt": 1796000000,
-            "lastUsedAt": 1796003600
+            "lastUsedAt": 1796003600,
+            "away": false
           }
-        ]
+        ],
+        "tunnelHost": null
       },
       "notes": "Only this machine (a loopback peer with a loopback Host and no forwarding headers) may manage phone remote while accounts are off; with accounts on, an administrator. A paired device never may. The device's open sockets are closed on the next broadcast tick (policy close 1008). Broadcasts remote_changed.",
       "errors": [
@@ -690,7 +820,7 @@
           "no such device"
         ]
       ],
-      "sourceLine": 3038
+      "sourceLine": 3193
     },
     {
       "methods": [
@@ -720,9 +850,11 @@
             "id": "d3f1c2",
             "name": "Safari on iPhone",
             "createdAt": 1796000000,
-            "lastUsedAt": 1796003600
+            "lastUsedAt": 1796003600,
+            "away": false
           }
-        ]
+        ],
+        "tunnelHost": null
       },
       "notes": "Only this machine (a loopback peer with a loopback Host and no forwarding headers) may manage phone remote while accounts are off; with accounts on, an administrator. A paired device never may. Broadcasts remote_changed.",
       "errors": [
@@ -731,7 +863,7 @@
           "phone remote can only be set up on the computer running the server"
         ]
       ],
-      "sourceLine": 3050
+      "sourceLine": 3205
     },
     {
       "methods": [
@@ -755,7 +887,7 @@
       ],
       "notes": "createdAt is Unix seconds. Password hashes and token epochs are not exposed. avatar is a PNG, JPEG or WebP data URL, or null.",
       "errors": [],
-      "sourceLine": 2527
+      "sourceLine": 3399
     },
     {
       "methods": [
@@ -826,7 +958,7 @@
           "Password hashing or store write failed."
         ]
       ],
-      "sourceLine": 2551
+      "sourceLine": 3428
     },
     {
       "methods": [
@@ -923,7 +1055,7 @@
           "User store write failed."
         ]
       ],
-      "sourceLine": 2592
+      "sourceLine": 3469
     },
     {
       "methods": [
@@ -954,7 +1086,7 @@
           "User/token store refusal; see endpoint notes for conditions."
         ]
       ],
-      "sourceLine": 2636
+      "sourceLine": 3536
     },
     {
       "methods": [
@@ -1000,7 +1132,7 @@
           "turn the login on and sign in as an administrator to export accounts — the file contains password hashes"
         ]
       ],
-      "sourceLine": 2810
+      "sourceLine": 3570
     },
     {
       "methods": [
@@ -1085,7 +1217,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 2837
+      "sourceLine": 3597
     },
     {
       "methods": [
@@ -1109,7 +1241,7 @@
       ],
       "notes": "Timestamps are Unix seconds. createdBy and lastUsedAt can be null. No secret is returned.",
       "errors": [],
-      "sourceLine": 2681
+      "sourceLine": 3680
     },
     {
       "methods": [
@@ -1189,7 +1321,7 @@
           "Token store write failed."
         ]
       ],
-      "sourceLine": 2701
+      "sourceLine": 3700
     },
     {
       "methods": [
@@ -1243,7 +1375,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 2758
+      "sourceLine": 3757
     },
     {
       "methods": [
@@ -1270,7 +1402,7 @@
           "User/token store refusal; see endpoint notes for conditions."
         ]
       ],
-      "sourceLine": 2775
+      "sourceLine": 3774
     },
     {
       "methods": [
@@ -1296,7 +1428,7 @@
           "no signed-in user — preferences are local to this surface while authentication is off"
         ]
       ],
-      "sourceLine": 2356,
+      "sourceLine": 3228,
       "responseSchema": "UserPrefs"
     },
     {
@@ -1342,7 +1474,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 2378,
+      "sourceLine": 3250,
       "responseSchema": "UserPrefs"
     },
     {
@@ -1379,7 +1511,7 @@
       },
       "notes": "Example contains one of the 13 fields. source: default/file/env/cli. value is the effective boot value; stored is the current file override or null. All registered fields apply on restart.",
       "errors": [],
-      "sourceLine": 2428,
+      "sourceLine": 3300,
       "responseSchema": "ServerConfigRead"
     },
     {
@@ -1433,7 +1565,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 2481,
+      "sourceLine": 3353,
       "responseSchema": "ServerConfigPatch"
     },
     {
@@ -1452,7 +1584,7 @@
       },
       "notes": "",
       "errors": [],
-      "sourceLine": 3109
+      "sourceLine": 4147
     },
     {
       "methods": [
@@ -1486,7 +1618,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 3113
+      "sourceLine": 4151
     },
     {
       "methods": [
@@ -1504,7 +1636,7 @@
       },
       "notes": "",
       "errors": [],
-      "sourceLine": 3131
+      "sourceLine": 4169
     },
     {
       "methods": [
@@ -1542,7 +1674,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 3134
+      "sourceLine": 4172
     },
     {
       "methods": [
@@ -1599,7 +1731,7 @@
           "internal error"
         ]
       ],
-      "sourceLine": 2974,
+      "sourceLine": 4002,
       "responseSchema": "StateSummary"
     },
     {
@@ -1656,7 +1788,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 2956
+      "sourceLine": 3955
     },
     {
       "methods": [
@@ -1709,7 +1841,7 @@
       },
       "notes": "Stops every cue at once (no fade). Kills every event: scheduled markers, jobs queued on plugin lanes, and fades events started (they stop where they are). No stopped cue fires an end event, whatever settings.stopAllFiresEvents says. The preview follows settings.stopAllStopsPreview, as for Stop All. The same as pressing Stop All twice.",
       "errors": [],
-      "sourceLine": 3245
+      "sourceLine": 3990
     },
     {
       "methods": [
@@ -1727,7 +1859,7 @@
       },
       "notes": "Empty string means no selection.",
       "errors": [],
-      "sourceLine": 3026
+      "sourceLine": 4055
     },
     {
       "methods": [
@@ -1798,7 +1930,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 3034
+      "sourceLine": 4065
     },
     {
       "methods": [
@@ -1934,7 +2066,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 3164
+      "sourceLine": 4203
     },
     {
       "methods": [
@@ -2079,7 +2211,7 @@
       },
       "notes": "Document-shaped response, not a fixed whitelist. Example is abbreviated; derived outputTargetLevels and live cueId annotations are included by the server. No client is sent a credential: in an HTTP connection's, preset's or event's headers, the value of a credential-looking header (Authorization, Proxy-Authorization, Cookie, or a name containing token, key, secret, pass, auth, session, signature or credential) is sent as \"••••••\", and an API token gets \"••••••\" for every header value. This applies to every JSON response and WebSocket frame.",
       "errors": [],
-      "sourceLine": 4155,
+      "sourceLine": 5524,
       "responseSchema": "ProjectDocument"
     },
     {
@@ -2118,7 +2250,7 @@
       },
       "notes": "No items or buses array. settings includes derived outputTargetLevels (omitted in this example for space). Fetch buses separately. For an API token, HTTP connections' header values in eventConnections are hidden.",
       "errors": [],
-      "sourceLine": 4162,
+      "sourceLine": 5536,
       "responseSchema": "ProjectHeader"
     },
     {
@@ -2155,7 +2287,7 @@
       },
       "notes": "Nested group children travel with the top-level item. Audio items have cueId when loaded. Request example uses ?offset=0&limit=100.",
       "errors": [],
-      "sourceLine": 4177,
+      "sourceLine": 5553,
       "responseSchema": "ItemPage"
     },
     {
@@ -2176,7 +2308,7 @@
       },
       "notes": "loading false does not guarantee every media file decoded; inspect item cueId and playback errors.",
       "errors": [],
-      "sourceLine": 4201
+      "sourceLine": 5577
     },
     {
       "methods": [
@@ -2234,7 +2366,7 @@
           "Path is outside configured filesystem roots."
         ]
       ],
-      "sourceLine": 4210,
+      "sourceLine": 5586,
       "responseSchema": "ProjectLoad"
     },
     {
@@ -2258,7 +2390,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 4275
+      "sourceLine": 5656
     },
     {
       "methods": [
@@ -2313,7 +2445,7 @@
           "Path is outside configured filesystem roots."
         ]
       ],
-      "sourceLine": 4554
+      "sourceLine": 5935
     },
     {
       "methods": [
@@ -2361,7 +2493,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 4623,
+      "sourceLine": 6015,
       "responseSchema": "ProjectHeader"
     },
     {
@@ -2391,7 +2523,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 4519
+      "sourceLine": 5900
     },
     {
       "methods": [
@@ -2436,7 +2568,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 5032,
+      "sourceLine": 6464,
       "responseSchema": "ProjectSettings"
     },
     {
@@ -2500,7 +2632,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 4662
+      "sourceLine": 6062
     },
     {
       "methods": [
@@ -2542,7 +2674,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 4701
+      "sourceLine": 6109
     },
     {
       "methods": [
@@ -2566,7 +2698,7 @@
           "item not found"
         ]
       ],
-      "sourceLine": 4724
+      "sourceLine": 6140
     },
     {
       "methods": [
@@ -2609,7 +2741,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 4740
+      "sourceLine": 6157
     },
     {
       "methods": [
@@ -2707,7 +2839,7 @@
           "item not loaded into engine"
         ]
       ],
-      "sourceLine": 4845
+      "sourceLine": 6264
     },
     {
       "methods": [
@@ -2730,7 +2862,7 @@
           "item not loaded into engine"
         ]
       ],
-      "sourceLine": 4867
+      "sourceLine": 6286
     },
     {
       "methods": [
@@ -2753,7 +2885,7 @@
           "item not loaded into engine"
         ]
       ],
-      "sourceLine": 4880
+      "sourceLine": 6299
     },
     {
       "methods": [
@@ -2790,7 +2922,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 4893
+      "sourceLine": 6312
     },
     {
       "methods": [
@@ -2845,7 +2977,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 4917
+      "sourceLine": 6336
     },
     {
       "methods": [
@@ -3040,7 +3172,7 @@
           "no binding at slot"
         ]
       ],
-      "sourceLine": 4942
+      "sourceLine": 6367
     },
     {
       "methods": [
@@ -3073,7 +3205,7 @@
           "unknown error enumerating devices"
         ]
       ],
-      "sourceLine": 2788,
+      "sourceLine": 3787,
       "responseSchema": "Device[]"
     },
     {
@@ -3116,7 +3248,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 2802
+      "sourceLine": 3801
     },
     {
       "methods": [
@@ -3149,7 +3281,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 2816
+      "sourceLine": 3815
     },
     {
       "methods": [
@@ -3187,7 +3319,7 @@
       ],
       "notes": "Engine IDs are separate from project UUIDs. Preview uses its own transient cue.",
       "errors": [],
-      "sourceLine": 2826,
+      "sourceLine": 3825,
       "responseSchema": "Cue[]"
     },
     {
@@ -3250,7 +3382,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 2833,
+      "sourceLine": 3832,
       "responseSchema": "Cue"
     },
     {
@@ -3292,7 +3424,7 @@
           "not found"
         ]
       ],
-      "sourceLine": 2846,
+      "sourceLine": 3845,
       "responseSchema": "Cue"
     },
     {
@@ -3316,7 +3448,7 @@
           "not found"
         ]
       ],
-      "sourceLine": 2853
+      "sourceLine": 3852
     },
     {
       "methods": [
@@ -3339,7 +3471,7 @@
           "not found"
         ]
       ],
-      "sourceLine": 2868
+      "sourceLine": 3867
     },
     {
       "methods": [
@@ -3376,7 +3508,7 @@
           "body must be JSON"
         ]
       ],
-      "sourceLine": 2880
+      "sourceLine": 3879
     },
     {
       "methods": [
@@ -3409,7 +3541,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 2901
+      "sourceLine": 3900
     },
     {
       "methods": [
@@ -3450,7 +3582,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 2910
+      "sourceLine": 3909
     },
     {
       "methods": [
@@ -3506,7 +3638,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 2922
+      "sourceLine": 3921
     },
     {
       "methods": [
@@ -3539,7 +3671,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 3202
+      "sourceLine": 4342
     },
     {
       "methods": [
@@ -3557,7 +3689,7 @@
       },
       "notes": "",
       "errors": [],
-      "sourceLine": 3211
+      "sourceLine": 4351
     },
     {
       "methods": [
@@ -3602,7 +3734,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 3213
+      "sourceLine": 4353
     },
     {
       "methods": [
@@ -3620,7 +3752,7 @@
       },
       "notes": "",
       "errors": [],
-      "sourceLine": 3240
+      "sourceLine": 4380
     },
     {
       "methods": [
@@ -3654,7 +3786,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 3242
+      "sourceLine": 4382
     },
     {
       "methods": [
@@ -3678,7 +3810,7 @@
           "invalid channel index"
         ]
       ],
-      "sourceLine": 3261
+      "sourceLine": 4401
     },
     {
       "methods": [
@@ -3717,7 +3849,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 3269
+      "sourceLine": 4409
     },
     {
       "methods": [
@@ -3737,7 +3869,7 @@
       },
       "notes": "",
       "errors": [],
-      "sourceLine": 4964
+      "sourceLine": 6391
     },
     {
       "methods": [
@@ -3787,7 +3919,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 4974
+      "sourceLine": 6401
     },
     {
       "methods": [
@@ -3805,7 +3937,7 @@
       },
       "notes": "Immediate cut. Broadcasts preview_stopped if a preview existed.",
       "errors": [],
-      "sourceLine": 5012
+      "sourceLine": 6444
     },
     {
       "methods": [
@@ -3843,7 +3975,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 3502,
+      "sourceLine": 4642,
       "sections": [
         {
           "title": "Stereo image, bass mono and pan",
@@ -3895,7 +4027,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 3501
+      "sourceLine": 4641
     },
     {
       "methods": [
@@ -3949,7 +4081,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 3292,
+      "sourceLine": 4432,
       "responseSchema": "Bus[]",
       "relatedSchemas": [
         "BusDsp"
@@ -4015,7 +4147,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 3303,
+      "sourceLine": 4443,
       "responseSchema": "Bus",
       "relatedSchemas": [
         "BusDsp"
@@ -4119,7 +4251,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 3313
+      "sourceLine": 4453
     },
     {
       "methods": [
@@ -4167,7 +4299,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 3333,
+      "sourceLine": 4473,
       "relatedSchemas": [
         "BusDsp"
       ],
@@ -4589,7 +4721,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 3504
+      "sourceLine": 4644
     },
     {
       "methods": [
@@ -4626,7 +4758,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 3373
+      "sourceLine": 4513
     },
     {
       "methods": [
@@ -4667,7 +4799,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 3390,
+      "sourceLine": 4530,
       "sections": [
         {
           "title": "Temporary DSP updates",
@@ -4744,7 +4876,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 3417
+      "sourceLine": 4557
     },
     {
       "methods": [
@@ -4767,7 +4899,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 3404
+      "sourceLine": 4544
     },
     {
       "methods": [
@@ -4809,7 +4941,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 3525,
+      "sourceLine": 4665,
       "responseSchema": "OutputMap"
     },
     {
@@ -4885,7 +5017,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 3537,
+      "sourceLine": 4677,
       "responseSchema": "OutputMap"
     },
     {
@@ -4910,7 +5042,7 @@
       ],
       "notes": "Use project buses for portable show routing; these endpoints operate directly on the engine.",
       "errors": [],
-      "sourceLine": 3564
+      "sourceLine": 4704
     },
     {
       "methods": [
@@ -4947,7 +5079,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 3584
+      "sourceLine": 4724
     },
     {
       "methods": [
@@ -4970,7 +5102,7 @@
           "not found"
         ]
       ],
-      "sourceLine": 3595
+      "sourceLine": 4735
     },
     {
       "methods": [
@@ -5007,7 +5139,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 3606
+      "sourceLine": 4746
     },
     {
       "methods": [
@@ -5044,7 +5176,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 3617
+      "sourceLine": 4757
     },
     {
       "methods": [
@@ -5108,7 +5240,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 3629
+      "sourceLine": 4769
     },
     {
       "methods": [
@@ -5164,7 +5296,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 3645
+      "sourceLine": 4785
     },
     {
       "methods": [
@@ -5213,7 +5345,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 3660
+      "sourceLine": 4800
     },
     {
       "methods": [
@@ -5319,7 +5451,7 @@
           "Path is outside configured filesystem roots."
         ]
       ],
-      "sourceLine": 3680,
+      "sourceLine": 4820,
       "responseSchema": "FileListing"
     },
     {
@@ -5369,7 +5501,7 @@
           "Path is outside configured filesystem roots."
         ]
       ],
-      "sourceLine": 3929
+      "sourceLine": 5069
     },
     {
       "methods": [
@@ -5420,7 +5552,7 @@
           "unsupported audio format: use WAV, AIFF, FLAC or MP3"
         ]
       ],
-      "sourceLine": 3946
+      "sourceLine": 5086
     },
     {
       "methods": [
@@ -5477,7 +5609,7 @@
           "unsupported audio format: use WAV, AIFF, FLAC or MP3"
         ]
       ],
-      "sourceLine": 3991
+      "sourceLine": 5151
     },
     {
       "methods": [
@@ -5522,7 +5654,7 @@
           "Path is outside configured filesystem roots."
         ]
       ],
-      "sourceLine": 4061,
+      "sourceLine": 5430,
       "responseSchema": "Metadata"
     },
     {
@@ -5582,7 +5714,7 @@
           "unknown error computing waveform"
         ]
       ],
-      "sourceLine": 4083,
+      "sourceLine": 5452,
       "responseSchema": "Waveform"
     },
     {
@@ -5652,7 +5784,7 @@
           "Path is outside configured filesystem roots."
         ]
       ],
-      "sourceLine": 4117,
+      "sourceLine": 5486,
       "responseSchema": "Waveform"
     },
     {
@@ -5709,7 +5841,7 @@
           "Path is outside configured filesystem roots."
         ]
       ],
-      "sourceLine": 4029
+      "sourceLine": 5398
     },
     {
       "methods": [
@@ -5776,7 +5908,7 @@
           "Path is outside configured filesystem roots."
         ]
       ],
-      "sourceLine": 4313
+      "sourceLine": 5694
     },
     {
       "methods": [
@@ -5817,7 +5949,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 4378
+      "sourceLine": 5759
     },
     {
       "methods": [
@@ -5900,7 +6032,7 @@
           "Path is outside configured filesystem roots."
         ]
       ],
-      "sourceLine": 4422
+      "sourceLine": 5803
     },
     {
       "methods": [
