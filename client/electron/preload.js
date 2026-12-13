@@ -217,7 +217,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // (electron/tunnel.js). The tunnel token goes in, never comes back out.
   liveplayTunnel: {
     get:       () => ipcRenderer.invoke('liveplay-tunnel:get'),
-    // { mode?: 'quick'|'named', hostname?, token? } — token '' clears it.
+    // { hostname?, token? } — token '' clears it.
     setConfig: (cfg) => ipcRenderer.invoke('liveplay-tunnel:set-config', cfg),
     start:     () => ipcRenderer.invoke('liveplay-tunnel:start'),
     stop:      () => ipcRenderer.invoke('liveplay-tunnel:stop'),

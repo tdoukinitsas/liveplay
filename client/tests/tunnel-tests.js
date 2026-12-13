@@ -9,7 +9,7 @@ const os = require('os');
 const path = require('path');
 const http = require('http');
 const {
-  ASSETS, assetKey, assetFor, parseQuickTunnelUrl, isConnectedLine,
+  ASSETS, assetKey, assetFor, isConnectedLine,
   normalizeHostname, hostOf, backoffMs, TunnelManager, ingressServiceFor, serviceIsLocal, originFailure,
 } = require('../electron/tunnel');
 
@@ -29,17 +29,7 @@ async function until(fn, ms = 8000) {
 }
 
 // ---- pure helpers -----------------------------------------------------
-check('quick URL from the banner',
-  parseQuickTunnelUrl('2026-12-13T10:00:00Z INF |  https://plain-words-here.trycloudflare.com  |'),
-  'https://plain-words-here.trycloudflare.com');
-check('the API host is not the tunnel',
-  parseQuickTunnelUrl('requesting https://api.trycloudflare.com/tunnel'), null);
-check('API host skipped, tunnel found on the same chunk',
-  parseQuickTunnelUrl('https://api.trycloudflare.com\n| https://a-b-c.trycloudflare.com |'),
-  'https://a-b-c.trycloudflare.com');
-check('no URL in ordinary output', parseQuickTunnelUrl('INF Starting tunnel'), null);
-check('a look-alike domain is not taken',
-  parseQuickTunnelUrl('https://evil.trycloudflare.com.example.org'), null);
+check('no quick-tunnel parser left', require('../electron/tunnel').parseQuickTunnelUrl, undefined);
 check('connected line', isConnectedLine('INF Registered tunnel connection connIndex=0'), true);
 
 // What the dashboard routes a named tunnel to, from cloudflared's log line.
@@ -107,6 +97,7 @@ const fs = require('fs');
 const out = process.env.FAKE_OUT;
 fs.appendFileSync(out, JSON.stringify({ argv: process.argv.slice(2), token: process.env.TUNNEL_TOKEN || null }) + '\\n');
 const named = process.argv.includes('run');
+if (!named) { process.stderr.write('not a named tunnel\\n'); process.exit(2); }
 if (process.env.FAKE_CRASH_ONCE && !fs.existsSync(out + '.crashed')) {
   fs.writeFileSync(out + '.crashed', '');
   process.stderr.write('ERR failed to connect to the edge\\n');
@@ -120,7 +111,6 @@ if (named && process.env.FAKE_SERVICE) {
 }
 if (named && process.env.FAKE_ORIGIN_ERR) setTimeout(() => process.stderr.write(
   'ERR  error="Unable to reach the origin service. The service may be down: dial tcp 127.0.0.1:1: connect: connection refused" cfRay=abc-AMS event=1 ingressRule=0 originService=' + process.env.FAKE_ORIGIN_ERR + '\\n'), 300);
-else process.stderr.write('INF |  https://fake-quick-words.trycloudflare.com  |\\n');
 setInterval(() => {}, 1000);
 `;
 
@@ -162,31 +152,27 @@ async function managerTests() {
     getServer: () => serverInfo, log: quiet,
   });
 
+  // A config from when quick tunnels were offered: on, no host name, no token.
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'liveplay-tunnel.json'),
+    JSON.stringify({ enabled: true, mode: 'quick', hostname: '', token: '' }));
   const t = make();
   check('off by default', t.snapshot().status, 'off');
   check('verified pin reported', t.snapshot().verified, true);
-
-  // quick tunnel
-  await t.start();
-  await until(() => t.snapshot().status === 'online');
-  check('quick tunnel online', t.snapshot().status, 'online');
-  check('quick tunnel URL', t.snapshot().url, 'https://fake-quick-words.trycloudflare.com');
-  await until(() => patches.length >= 1);
-  check('server told the host', patches.at(-1), 'fake-quick-words.trycloudflare.com');
-  check('server copy confirmed', t.snapshot().serverSynced, true);
-  check('quick args point at the local server',
-    runs().at(-1).argv.slice(-2), ['--url', `http://127.0.0.1:${port}`]);
-  check('quick args ignore any user config', runs().at(-1).argv.includes('--config'), true);
-  check('computer kept awake', blocker.started, 1);
-  check('enabled is remembered',
-    JSON.parse(fs.readFileSync(path.join(dir, 'liveplay-tunnel.json'), 'utf-8')).enabled, true);
-
+  check('no mode any more', 'mode' in t.snapshot().config, false);
+  t.autostart();
+  await sleep(200);
+  check('an old quick-tunnel config does not start', t.snapshot().error, 'namedIncomplete');
+  check('and runs nothing', runs().length, 0);
   await t.stop();
-  check('stopped', t.snapshot().status, 'off');
-  check('server told the host is gone', patches.at(-1), null);
-  check('sleep allowed again', blocker.stopped, 1);
+  check('mode dropped on the next save',
+    'mode' in JSON.parse(fs.readFileSync(path.join(dir, 'liveplay-tunnel.json'), 'utf-8')), false);
+  await t.start();
+  check('no start without a host name and token', t.snapshot().error, 'namedIncomplete');
+  check('still nothing run', runs().length, 0);
+  await t.stop();
 
-  // named tunnel: the token is a secret
+  // the token is a secret
   let threw = '';
   try { await t.setConfig({ token: 'short' }); } catch (e) { threw = e.message.split(':')[0]; }
   check('a malformed token is refused', threw, 'token');
@@ -195,7 +181,8 @@ async function managerTests() {
   check('an IP as host name is refused', threw, 'hostname');
 
   const token = 'eyJhIjoiYWJjIiwidCI6ImRlZiIsInMiOiJnaGkifQ==';
-  await t.setConfig({ mode: 'named', hostname: 'https://Remote.Example.org/', token });
+  await t.setConfig({ mode: 'quick', hostname: 'https://Remote.Example.org/', token });
+  check('a mode in the patch is ignored', 'mode' in t.snapshot().config, false);
   const stored = fs.readFileSync(path.join(dir, 'liveplay-tunnel.json'), 'utf-8');
   check('token not stored in the clear', stored.includes(token), false);
   check('config file is private', (fs.statSync(path.join(dir, 'liveplay-tunnel.json')).mode & 0o077), 0);
@@ -205,13 +192,23 @@ async function managerTests() {
 
   await t.start();
   await until(() => t.snapshot().status === 'online');
-  check('named tunnel online', t.snapshot().url, 'https://remote.example.org');
+  check('tunnel online', t.snapshot().url, 'https://remote.example.org');
   check('token handed over in the environment', runs().at(-1).token, token);
   check('token not on the command line', runs().at(-1).argv.join(' ').includes(token), false);
+  check('runs the named tunnel', runs().at(-1).argv.at(-1), 'run');
+  check('never asks for a quick tunnel', runs().at(-1).argv.includes('--url'), false);
+  check('ignores any user config', runs().at(-1).argv.includes('--config'), true);
   await until(() => patches.at(-1) === 'remote.example.org');
-  check('server told the named host', patches.at(-1), 'remote.example.org');
+  check('server told the host', patches.at(-1), 'remote.example.org');
+  check('server copy confirmed', t.snapshot().serverSynced, true);
+  check('computer kept awake', blocker.started, 1);
+  check('enabled is remembered',
+    JSON.parse(fs.readFileSync(path.join(dir, 'liveplay-tunnel.json'), 'utf-8')).enabled, true);
   check('no warning without a route line', t.snapshot().warning, null);
   await t.stop();
+  check('stopped', t.snapshot().status, 'off');
+  check('server told the host is gone', patches.at(-1), null);
+  check('sleep allowed again', blocker.stopped, 1);
 
   // the dashboard routes the host name to the wrong place
   process.env.FAKE_SERVICE = 'https://localhost:4480';
@@ -240,17 +237,16 @@ async function managerTests() {
   // a new manager (the app restarted) picks the config back up
   await t.shutdown();
   const t2 = make();
-  check('mode survives a restart', t2.snapshot().config.mode, 'named');
+  check('host name survives a restart', t2.snapshot().config.hostname, 'remote.example.org');
   check('token survives a restart', t2.snapshot().config.hasToken, true);
   t2.autostart();
   await until(() => t2.snapshot().status === 'online');
   check('autostart brings it back', t2.snapshot().status, 'online');
   await t2.stop();
 
-  // crash → restart with backoff
-  await t2.setConfig({ mode: 'quick', token: '' });
-  check('token cleared', t2.snapshot().config.hasToken, false);
+  // crash → restart with backoff, at the same address
   process.env.FAKE_CRASH_ONCE = '1';
+  const patchesBefore = patches.length;
   const before = runs().length;
   await t2.start();
   await until(() => t2.snapshot().status === 'restarting', 3000);
@@ -259,8 +255,12 @@ async function managerTests() {
   await until(() => t2.snapshot().status === 'online', 6000);
   check('restarted after the backoff', t2.snapshot().status, 'online');
   check('ran twice', runs().length - before, 2);
+  check('the server kept the address through the crash',
+    patches.slice(patchesBefore).includes(null), false);
   delete process.env.FAKE_CRASH_ONCE;
   await t2.stop();
+  await t2.setConfig({ token: '' });
+  check('token cleared', t2.snapshot().config.hasToken, false);
 
   // refusals
   serverInfo = { local: false, port };
@@ -270,13 +270,13 @@ async function managerTests() {
   await t3.stop();
   serverInfo = { local: true, port };
 
-  await t3.setConfig({ mode: 'named', hostname: '' });
+  await t3.setConfig({ hostname: '' });
   await t3.start();
-  check('named needs host and token', t3.snapshot().error, 'namedIncomplete');
+  check('needs host and token', t3.snapshot().error, 'namedIncomplete');
   await t3.stop();
-  await t3.setConfig({ mode: 'quick' });
 
   const t4 = make({ version, sha256: {} });
+  await t4.setConfig({ hostname: 'remote.example.org', token });
   await t4.start();
   check('nothing runs without a pinned checksum', t4.snapshot().error, 'unverified');
   await t4.stop();

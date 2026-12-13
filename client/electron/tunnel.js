@@ -2,19 +2,16 @@
 // tunnel.js — phone remote away from the venue, over a Cloudflare Tunnel
 // ---------------------------------------------------------------------
 // The desktop app runs Cloudflare's `cloudflared` next to the audio server so
-// a paired phone can reach the show from anywhere. Two kinds:
-//
-//   quick  — no account: cloudflared asks Cloudflare for a random
-//            https://<words>.trycloudflare.com address. It lasts as long as
-//            this process runs; a restart gets a new one.
-//   named  — the operator's own tunnel (Cloudflare dashboard → Zero Trust →
-//            Networks → Tunnels), run with its token, at the operator's own
-//            host name, e.g. remote.example.org. Same address every time, so
-//            phones stay paired across restarts.
+// a phone can reach the show from anywhere. Only the operator's own named
+// tunnel (Cloudflare dashboard → Zero Trust → Networks → Tunnels), run with
+// its token, at the operator's own host name, e.g. remote.example.org: the
+// same address every time, so phones stay signed in across restarts.
+// Cloudflare's account-less "quick" tunnels (a random *.trycloudflare.com
+// address per start) are deliberately not offered.
 //
 // What this module does NOT decide is who gets in. The server does: every
-// request through the tunnel needs a device token or an account, the PIN is
-// refused there, and phones arrive with a one-time hand-over code
+// request through the tunnel needs an account, and while accounts are off
+// nothing but the sign-in page gets through
 // (server/include/liveplay/core/remote_access.hpp). This module only keeps the
 // pipe up and tells the server the tunnel's host name (PATCH /api/remote
 // {tunnelHost}), which the server needs for its Host allow-list.
@@ -28,7 +25,7 @@
 // when LivePlay starts if it was on. While it runs the computer is kept awake
 // (powerSaveBlocker), and if cloudflared dies it is restarted with a backoff.
 //
-// The token of a named tunnel is a credential: stored only encrypted with the
+// The tunnel's token is a credential: stored only encrypted with the
 // OS keychain (Electron safeStorage), handed to cloudflared in its
 // environment (not its command line, which other users can list), and never
 // sent back to the renderer.
@@ -75,24 +72,12 @@ function assetFor(release, platform, arch) {
   };
 }
 
-// The quick tunnel's address, from a line cloudflared writes when it is up
-// ("|  https://plain-words-here.trycloudflare.com  |"). The API host
-// cloudflared talks to is not it.
-function parseQuickTunnelUrl(text) {
-  const re = /https:\/\/([a-z0-9-]+)\.trycloudflare\.com(?![a-z0-9.-])/gi;
-  let m;
-  while ((m = re.exec(String(text || '')))) {
-    if (m[1].toLowerCase() !== 'api') return `https://${m[1].toLowerCase()}.trycloudflare.com`;
-  }
-  return null;
-}
-
 // cloudflared logs this once per edge connection it holds.
 function isConnectedLine(text) {
   return /Registered tunnel connection/i.test(String(text || ''));
 }
 
-// A named tunnel's routes come from the Cloudflare dashboard, not from us, and
+// The tunnel's routes come from the Cloudflare dashboard, not from us, and
 // cloudflared logs them when it gets them:
 //   INF Updated to new configuration config="{\"ingress\":[{\"hostname\":\"a.example.org\",\"service\":\"http://localhost:4480\"},…]}" version=3
 // The service routed for `hostname`; null when no route names it; undefined
@@ -243,14 +228,17 @@ class TunnelManager extends EventEmitter {
   _readConfig() {
     try {
       const c = JSON.parse(fs.readFileSync(this.configPath, 'utf-8'));
+      // A file from when quick tunnels were offered may still say
+      // mode: 'quick'; it is dropped on the next save. Such a tunnel had no
+      // host name or token, so it stays off ('namedIncomplete') until both
+      // are entered.
       return {
         enabled: c.enabled === true,
-        mode: c.mode === 'named' ? 'named' : 'quick',
         hostname: normalizeHostname(c.hostname),
         token: typeof c.token === 'string' ? c.token : '',
       };
     } catch {
-      return { enabled: false, mode: 'quick', hostname: '', token: '' };
+      return { enabled: false, hostname: '', token: '' };
     }
   }
 
@@ -263,8 +251,8 @@ class TunnelManager extends EventEmitter {
 
   // What the renderer may see: never the token.
   publicConfig() {
-    const { enabled, mode, hostname, token } = this.config;
-    return { enabled, mode, hostname, hasToken: !!token, canStoreToken: this._canEncrypt() };
+    const { enabled, hostname, token } = this.config;
+    return { enabled, hostname, hasToken: !!token, canStoreToken: this._canEncrypt() };
   }
 
   snapshot() {
@@ -281,11 +269,10 @@ class TunnelManager extends EventEmitter {
     try { return this.safeStorage.decryptString(Buffer.from(this.config.token, 'base64')); } catch { return ''; }
   }
 
-  // { mode?, hostname?, token? } — token: a string sets it, '' clears it,
+  // { hostname?, token? } — token: a string sets it, '' clears it,
   // undefined keeps it. Changing what runs restarts a running tunnel.
   async setConfig(patch = {}) {
     const next = { ...this.config };
-    if (patch.mode !== undefined) next.mode = patch.mode === 'named' ? 'named' : 'quick';
     if (patch.hostname !== undefined) {
       const h = normalizeHostname(patch.hostname);
       if (patch.hostname && !h) throw new Error('hostname: expected a host name like remote.example.org');
@@ -300,8 +287,7 @@ class TunnelManager extends EventEmitter {
         next.token = this.safeStorage.encryptString(t).toString('base64');
       }
     }
-    const changed = next.mode !== this.config.mode || next.hostname !== this.config.hostname ||
-                    next.token !== this.config.token;
+    const changed = next.hostname !== this.config.hostname || next.token !== this.config.token;
     this.config = next;
     this._writeConfig();
     if (changed && this.config.enabled) await this._restart();
@@ -384,7 +370,7 @@ class TunnelManager extends EventEmitter {
       this._set({ status: 'error', error: 'remoteMode' });
       return;
     }
-    if (this.config.mode === 'named' && (!this.config.hostname || !this._token())) {
+    if (!this.config.hostname || !this._token()) {
       this._set({ status: 'error', error: 'namedIncomplete' });
       return;
     }
@@ -404,18 +390,13 @@ class TunnelManager extends EventEmitter {
   }
 
   _spawn(bin, port) {
-    const named = this.config.mode === 'named';
     const emptyConfig = path.join(this.dir, 'cloudflared', 'empty-config.yml');
     try { fs.writeFileSync(emptyConfig, '{}\n'); } catch { /* best effort */ }
     // --config: an empty file, so a ~/.cloudflared/config.yml the operator
-    // has for something else can neither break a quick tunnel nor redirect
-    // this one.
-    const args = named
-      ? ['tunnel', '--no-autoupdate', '--config', emptyConfig, 'run']
-      : ['tunnel', '--no-autoupdate', '--config', emptyConfig, '--url', `http://127.0.0.1:${port}`];
-    const env = { ...process.env };
-    delete env.TUNNEL_TOKEN;
-    if (named) env.TUNNEL_TOKEN = this._token();
+    // has for something else cannot redirect this tunnel. Its routes come
+    // from the dashboard.
+    const args = ['tunnel', '--no-autoupdate', '--config', emptyConfig, 'run'];
+    const env = { ...process.env, TUNNEL_TOKEN: this._token() };
 
     this.lines = [];
     this._set({ status: 'starting', url: null, host: null, error: null, progress: null });
@@ -436,14 +417,10 @@ class TunnelManager extends EventEmitter {
       for (const line of text.split(/\r?\n/)) {
         if (!line.trim()) continue;
         this.lines.push(line.trim());
-        if (named) this._watchRoute(line, port);
+        this._watchRoute(line, port);
       }
       if (this.lines.length > 40) this.lines.splice(0, this.lines.length - 40);
-      if (!named && !this.state.url) {
-        const url = parseQuickTunnelUrl(text);
-        if (url) void this._online(url);
-      }
-      if (named && isConnectedLine(text) && this.state.status !== 'online') {
+      if (isConnectedLine(text) && this.state.status !== 'online') {
         void this._online(`https://${this.config.hostname}`);
       }
     };
@@ -456,9 +433,7 @@ class TunnelManager extends EventEmitter {
       if (this.stopping || !this.config.enabled) return;
       this.log.warn(`[tunnel] cloudflared exited (${code}); last output:\n${this.lines.slice(-8).join('\n')}`);
       this._unblockSleep();
-      // A quick tunnel's address died with it; a named one comes back at the
-      // same address, so leave the server's copy alone.
-      if (!named) void this._syncServer('');
+      // It comes back at the same address, so the server's copy stays.
       this._scheduleRetry(this._diagnose());
     });
   }
@@ -497,7 +472,6 @@ class TunnelManager extends EventEmitter {
   _diagnose() {
     const tail = this.lines.slice(-12).join('\n');
     if (/Unauthorized|invalid token|Invalid tunnel secret|provided token is invalid/i.test(tail)) return 'badToken';
-    if (/429|Too Many Requests/i.test(tail)) return 'rateLimited';
     if (/no such host|dial tcp|connection refused|timeout|failed to connect/i.test(tail)) return 'network';
     return 'exited';
   }
@@ -602,7 +576,6 @@ module.exports = {
   ASSETS,
   assetKey,
   assetFor,
-  parseQuickTunnelUrl,
   isConnectedLine,
   ingressServiceFor,
   serviceIsLocal,
