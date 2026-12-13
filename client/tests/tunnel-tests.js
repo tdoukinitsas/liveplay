@@ -1,0 +1,237 @@
+// usage:  node client/tests/tunnel-tests.js        (from the repo root)
+//
+// The phone-remote tunnel (electron/tunnel.js): reading cloudflared's output,
+// the host names and assets it accepts, and the manager's life cycle against a
+// stand-in cloudflared and a stand-in audio server. Nothing here reaches
+// Cloudflare.
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const http = require('http');
+const {
+  ASSETS, assetKey, assetFor, parseQuickTunnelUrl, isConnectedLine,
+  normalizeHostname, hostOf, backoffMs, TunnelManager,
+} = require('../electron/tunnel');
+
+let failures = 0;
+const check = (name, actual, expected) => {
+  const a = JSON.stringify(actual);
+  const e = JSON.stringify(expected);
+  const pass = a === e;
+  console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}${pass ? '' : `   got ${a}, wanted ${e}`}`);
+  if (!pass) failures++;
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function until(fn, ms = 8000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) { if (fn()) return true; await sleep(50); }
+  return false;
+}
+
+// ---- pure helpers -----------------------------------------------------
+check('quick URL from the banner',
+  parseQuickTunnelUrl('2026-12-13T10:00:00Z INF |  https://plain-words-here.trycloudflare.com  |'),
+  'https://plain-words-here.trycloudflare.com');
+check('the API host is not the tunnel',
+  parseQuickTunnelUrl('requesting https://api.trycloudflare.com/tunnel'), null);
+check('API host skipped, tunnel found on the same chunk',
+  parseQuickTunnelUrl('https://api.trycloudflare.com\n| https://a-b-c.trycloudflare.com |'),
+  'https://a-b-c.trycloudflare.com');
+check('no URL in ordinary output', parseQuickTunnelUrl('INF Starting tunnel'), null);
+check('a look-alike domain is not taken',
+  parseQuickTunnelUrl('https://evil.trycloudflare.com.example.org'), null);
+check('connected line', isConnectedLine('INF Registered tunnel connection connIndex=0'), true);
+check('other line', isConnectedLine('INF Starting metrics server'), false);
+
+check('host name kept', normalizeHostname('remote.example.org'), 'remote.example.org');
+check('scheme, path and port dropped', normalizeHostname(' HTTPS://Remote.Example.org:443/x?y '), 'remote.example.org');
+check('trailing dot dropped', normalizeHostname('remote.example.org.'), 'remote.example.org');
+check('an IP is refused', normalizeHostname('192.168.1.5'), '');
+check('a single label is refused', normalizeHostname('localhost'), '');
+check('junk is refused', normalizeHostname('remote example.org'), '');
+check('empty', normalizeHostname(''), '');
+check('hostOf', hostOf('https://Plain.trycloudflare.com/'), 'plain.trycloudflare.com');
+check('hostOf junk', hostOf('nope'), '');
+
+check('backoff starts at 2 s', backoffMs(0), 2000);
+check('backoff doubles', backoffMs(3), 16000);
+check('backoff caps at a minute', backoffMs(20), 60000);
+
+check('Windows on ARM runs the x64 build', assetKey('win32', 'arm64'), 'win32-x64');
+check('every asset has a pinned checksum',
+  (() => {
+    const rel = require('../electron/cloudflared-release.json');
+    return Object.keys(ASSETS).every((k) => /^[0-9a-f]{64}$/.test(rel.sha256[k] || ''));
+  })(), true);
+const rel = { version: '2026.12.0', sha256: { 'darwin-arm64': 'ab'.repeat(32) } };
+check('mac asset is an archive', assetFor(rel, 'darwin', 'arm64').archive, true);
+check('mac asset URL',
+  assetFor(rel, 'darwin', 'arm64').url,
+  'https://github.com/cloudflare/cloudflared/releases/download/2026.12.0/cloudflared-darwin-arm64.tgz');
+check('no asset for an unknown platform', assetFor(rel, 'freebsd', 'x64'), null);
+check('no asset without a release', assetFor(null, 'linux', 'x64'), null);
+
+// ---- the manager --------------------------------------------------------
+const fakeSafeStorage = {
+  isEncryptionAvailable: () => true,
+  encryptString: (s) => Buffer.from(`enc:${s}`),
+  decryptString: (b) => { const s = b.toString(); if (!s.startsWith('enc:')) throw new Error('bad'); return s.slice(4); },
+};
+const blocker = { started: 0, stopped: 0, start() { this.started++; return 7; }, stop() { this.stopped++; } };
+
+// A stand-in cloudflared: prints what the real one prints, records its
+// arguments and TUNNEL_TOKEN, and dies once on its first run when asked to.
+const FAKE = `#!/usr/bin/env node
+const fs = require('fs');
+const out = process.env.FAKE_OUT;
+fs.appendFileSync(out, JSON.stringify({ argv: process.argv.slice(2), token: process.env.TUNNEL_TOKEN || null }) + '\\n');
+const named = process.argv.includes('run');
+if (process.env.FAKE_CRASH_ONCE && !fs.existsSync(out + '.crashed')) {
+  fs.writeFileSync(out + '.crashed', '');
+  process.stderr.write('ERR failed to connect to the edge\\n');
+  process.exit(1);
+}
+if (named) process.stderr.write('INF Registered tunnel connection connIndex=0\\n');
+else process.stderr.write('INF |  https://fake-quick-words.trycloudflare.com  |\\n');
+setInterval(() => {}, 1000);
+`;
+
+async function managerTests() {
+  if (process.platform === 'win32') { console.log('SKIP  manager life cycle (needs a script as cloudflared)'); return; }
+
+  // The audio server: answers /api/health and records PATCH /api/remote.
+  const patches = [];
+  const server = http.createServer((req, res) => {
+    if (req.url === '/api/health') { res.end('{}'); return; }
+    if (req.url === '/api/remote' && req.method === 'PATCH') {
+      let body = '';
+      req.on('data', (c) => { body += c; });
+      req.on('end', () => { patches.push(JSON.parse(body).tunnelHost); res.end('{}'); });
+      return;
+    }
+    res.statusCode = 404; res.end();
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const port = server.address().port;
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'liveplay-tunnel-'));
+  const version = '0.0.0-test';
+  const key = assetKey(process.platform, process.arch);
+  const sha = 'c'.repeat(64);
+  const release = { version, sha256: { [key]: sha } };
+  const home = path.join(dir, 'cloudflared', version);
+  fs.mkdirSync(home, { recursive: true });
+  fs.writeFileSync(path.join(home, 'cloudflared'), FAKE, { mode: 0o755 });
+  fs.writeFileSync(path.join(home, '.verified'), sha);
+  const out = path.join(dir, 'runs.jsonl');
+  process.env.FAKE_OUT = out;
+  const runs = () => (fs.existsSync(out) ? fs.readFileSync(out, 'utf-8').trim().split('\n').filter(Boolean).map(JSON.parse) : []);
+
+  const quiet = { warn() {}, log() {} };
+  let serverInfo = { local: true, port };
+  const make = (rel = release) => new TunnelManager({
+    dir, release: rel, safeStorage: fakeSafeStorage, powerSaveBlocker: blocker,
+    getServer: () => serverInfo, log: quiet,
+  });
+
+  const t = make();
+  check('off by default', t.snapshot().status, 'off');
+  check('verified pin reported', t.snapshot().verified, true);
+
+  // quick tunnel
+  await t.start();
+  await until(() => t.snapshot().status === 'online');
+  check('quick tunnel online', t.snapshot().status, 'online');
+  check('quick tunnel URL', t.snapshot().url, 'https://fake-quick-words.trycloudflare.com');
+  await until(() => patches.length >= 1);
+  check('server told the host', patches.at(-1), 'fake-quick-words.trycloudflare.com');
+  check('server copy confirmed', t.snapshot().serverSynced, true);
+  check('quick args point at the local server',
+    runs().at(-1).argv.slice(-2), ['--url', `http://127.0.0.1:${port}`]);
+  check('quick args ignore any user config', runs().at(-1).argv.includes('--config'), true);
+  check('computer kept awake', blocker.started, 1);
+  check('enabled is remembered',
+    JSON.parse(fs.readFileSync(path.join(dir, 'liveplay-tunnel.json'), 'utf-8')).enabled, true);
+
+  await t.stop();
+  check('stopped', t.snapshot().status, 'off');
+  check('server told the host is gone', patches.at(-1), null);
+  check('sleep allowed again', blocker.stopped, 1);
+
+  // named tunnel: the token is a secret
+  let threw = '';
+  try { await t.setConfig({ token: 'short' }); } catch (e) { threw = e.message.split(':')[0]; }
+  check('a malformed token is refused', threw, 'token');
+  threw = '';
+  try { await t.setConfig({ hostname: '10.0.0.1' }); } catch (e) { threw = e.message.split(':')[0]; }
+  check('an IP as host name is refused', threw, 'hostname');
+
+  const token = 'eyJhIjoiYWJjIiwidCI6ImRlZiIsInMiOiJnaGkifQ==';
+  await t.setConfig({ mode: 'named', hostname: 'https://Remote.Example.org/', token });
+  const stored = fs.readFileSync(path.join(dir, 'liveplay-tunnel.json'), 'utf-8');
+  check('token not stored in the clear', stored.includes(token), false);
+  check('config file is private', (fs.statSync(path.join(dir, 'liveplay-tunnel.json')).mode & 0o077), 0);
+  check('renderer never sees the token', JSON.stringify(t.snapshot()).includes(token), false);
+  check('renderer sees that there is one', t.snapshot().config.hasToken, true);
+  check('host name normalized', t.snapshot().config.hostname, 'remote.example.org');
+
+  await t.start();
+  await until(() => t.snapshot().status === 'online');
+  check('named tunnel online', t.snapshot().url, 'https://remote.example.org');
+  check('token handed over in the environment', runs().at(-1).token, token);
+  check('token not on the command line', runs().at(-1).argv.join(' ').includes(token), false);
+  await until(() => patches.at(-1) === 'remote.example.org');
+  check('server told the named host', patches.at(-1), 'remote.example.org');
+
+  // a new manager (the app restarted) picks the config back up
+  await t.shutdown();
+  const t2 = make();
+  check('mode survives a restart', t2.snapshot().config.mode, 'named');
+  check('token survives a restart', t2.snapshot().config.hasToken, true);
+  t2.autostart();
+  await until(() => t2.snapshot().status === 'online');
+  check('autostart brings it back', t2.snapshot().status, 'online');
+  await t2.stop();
+
+  // crash → restart with backoff
+  await t2.setConfig({ mode: 'quick', token: '' });
+  check('token cleared', t2.snapshot().config.hasToken, false);
+  process.env.FAKE_CRASH_ONCE = '1';
+  const before = runs().length;
+  await t2.start();
+  await until(() => t2.snapshot().status === 'restarting', 3000);
+  check('a crash is noticed', t2.snapshot().status, 'restarting');
+  check('and explained', t2.snapshot().error, 'network');
+  await until(() => t2.snapshot().status === 'online', 6000);
+  check('restarted after the backoff', t2.snapshot().status, 'online');
+  check('ran twice', runs().length - before, 2);
+  delete process.env.FAKE_CRASH_ONCE;
+  await t2.stop();
+
+  // refusals
+  serverInfo = { local: false, port };
+  const t3 = make();
+  await t3.start();
+  check('no tunnel to a remote server', t3.snapshot().error, 'remoteMode');
+  await t3.stop();
+  serverInfo = { local: true, port };
+
+  await t3.setConfig({ mode: 'named', hostname: '' });
+  await t3.start();
+  check('named needs host and token', t3.snapshot().error, 'namedIncomplete');
+  await t3.stop();
+  await t3.setConfig({ mode: 'quick' });
+
+  const t4 = make({ version, sha256: {} });
+  await t4.start();
+  check('nothing runs without a pinned checksum', t4.snapshot().error, 'unverified');
+  await t4.stop();
+
+  server.close();
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
+managerTests().then(() => {
+  console.log(failures ? `\n${failures} check(s) failed` : '\nAll checks passed');
+  process.exit(failures ? 1 : 0);
+}, (e) => { console.error(e); process.exit(1); });
