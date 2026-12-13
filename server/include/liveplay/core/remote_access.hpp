@@ -20,6 +20,18 @@
 // the one thing a browser cannot leave off and a native client never sends.
 // See ControlServer for where it is enforced.
 //
+// Away from the venue (Cloudflare Tunnel). The desktop can run cloudflared,
+// which relays requests from the internet to this server from loopback. Those
+// requests are told apart by the headers Cloudflare's edge always sets
+// (Cf-Connecting-Ip) or by the tunnel's host name, and EVERY one of them needs
+// a device token or an account — browser or not, because on the internet
+// "not a browser" is no reason to trust anybody. The PIN is not accepted
+// through the tunnel. A device gets onto the tunnel's address with a one-time
+// hand-over code instead: issued to a device already paired on the venue
+// network, or shown as a QR code on this computer. A code is 32 random bytes,
+// kept only as a hash and only in memory, valid once and for two minutes. What
+// it buys lasts like any pairing (kDeviceIdleSeconds).
+//
 // Storage: `remote-access.json` in the server data directory, owner-only on
 // POSIX, written atomically. The PIN is kept as typed because it is shown on
 // the desktop again and again; a hash of a 6-digit number protects nothing.
@@ -57,6 +69,11 @@ inline constexpr std::size_t kPinMaxLength     = 10;
 // A device nobody has used for this long is signed out. Long enough for a
 // touring season, short enough that a phone lost in a venue stops working.
 inline constexpr std::int64_t kDeviceIdleSeconds = 90LL * 24 * 60 * 60;
+
+// One-time hand-over codes for the tunnel address.
+inline constexpr std::string_view kHandoverPrefix  = "lph1_";
+inline constexpr int              kHandoverSeconds = 120;
+inline constexpr std::size_t      kMaxHandovers    = 16;   // outstanding at once
 
 // ---------------------------------------------------------------------------
 // Throttle for wrong PINs. Separate from RemoteAccess so it can be tested on
@@ -139,6 +156,14 @@ std::vector<std::string> machine_names();
 // the Host header)? Used so a pinned corsOrigin does not lock out phones.
 bool is_same_origin(std::string_view origin, std::string_view host_header);
 
+// Did this request come through the Cloudflare tunnel? Cloudflare's edge sets
+// Cf-Connecting-Ip (and Cf-Ray) on every request it relays and a client cannot
+// remove them; the Host is the tunnel's own name unless cloudflared rewrites
+// it. Either is enough. A LAN client that fakes the header only makes its own
+// request stricter.
+bool is_tunnel_request(std::string_view cf_connecting_ip, std::string_view cf_ray,
+                       std::string_view host_header, std::string_view tunnel_host);
+
 // ---------------------------------------------------------------------------
 // The store
 // ---------------------------------------------------------------------------
@@ -152,6 +177,7 @@ public:
         std::string  name;
         std::int64_t created_at   = 0;   // unix seconds
         std::int64_t last_used_at = 0;   // unix seconds
+        bool         away         = false; // paired by a hand-over code (tunnel)
     };
 
     enum class PairStatus { Ok, Disabled, WrongPin, Locked };
@@ -186,6 +212,25 @@ public:
     std::vector<std::string> allowed_hosts() const;
     Result                   set_allowed_hosts(std::vector<std::string> hosts);
 
+    // The public host name of the Cloudflare tunnel, while one runs ("" when
+    // none). Answered to like an allowed host, and where hand-over links
+    // point. Changing it voids outstanding hand-over codes.
+    std::string              tunnel_host() const;
+    Result                   set_tunnel_host(const std::string& host);
+    // allowed_hosts() plus the tunnel host: every name host_allowed() takes.
+    std::vector<std::string> answer_hosts() const;
+
+    // A one-time code for the tunnel address. `name_hint` names the device it
+    // makes when the redeeming browser gives no name (the device that asked
+    // for it, when one did). nullopt while remote access is off.
+    struct Handover { std::string code; int expires_in = 0; };
+    std::optional<Handover> issue_handover(const std::string& name_hint, TimePoint now);
+    // Trade a hand-over code for a device token. WrongPin means "no such code
+    // (any more)"; its own throttle, so garbage codes from the internet cannot
+    // use up the budget that protects PIN pairing on the venue network.
+    PairResult redeem(const std::string& code, const std::string& device_name,
+                      const std::string& key, TimePoint now, std::int64_t now_unix);
+
     // Try a PIN. `key` is client_key(); `now_unix` stamps the device.
     PairResult pair(const std::string& pin, const std::string& device_name,
                     const std::string& key, TimePoint now, std::int64_t now_unix);
@@ -213,6 +258,12 @@ private:
         std::string hash;          // base64 BLAKE2b of the secret
         std::int64_t saved_use = 0;
     };
+    struct PendingHandover {
+        std::string hash;
+        TimePoint   expires;
+        std::string name_hint;
+    };
+    PairResult make_device_locked(const std::string& name, std::int64_t now_unix, bool away);
     bool save_locked() const;
     nlohmann::json to_json_locked() const;
     void from_json_locked(const nlohmann::json& j);
@@ -225,6 +276,9 @@ private:
     std::vector<std::string> allowed_hosts_;
     std::vector<Record>      devices_;
     PinThrottle              throttle_;
+    std::string              tunnel_host_;
+    std::vector<PendingHandover> handovers_;     // memory only, never saved
+    PinThrottle              redeem_throttle_;
 };
 
 } // namespace liveplay::core

@@ -11,7 +11,9 @@
 //   * a device token is accepted only while remote access is on, only with
 //     its own secret, not after revoke, not after 90 idle days;
 //   * the file survives a reload, holds no device secret, is owner-only;
-//   * the Host allow-list, client-address resolution and origin helpers.
+//   * the Host allow-list, client-address resolution and origin helpers;
+//   * the tunnel: which requests came through it, its host name, and one-time
+//     hand-over codes (once, two minutes, hash only, their own throttle).
 // ============================================================================
 #include "liveplay/core/remote_access.hpp"
 
@@ -321,6 +323,124 @@ static void test_client_key_and_origins() {
     check("different host is not same origin", !is_same_origin("http://evil.example", "192.168.1.10:4480"));
 }
 
+static void test_tunnel_requests() {
+    std::puts("-- tunnel requests");
+    check("Cf-Connecting-Ip marks the tunnel", is_tunnel_request("203.0.113.9", "", "127.0.0.1:4480", ""));
+    check("Cf-Ray alone marks the tunnel", is_tunnel_request("", "8a1b2c3d4e-FRA", "", ""));
+    check("the tunnel's Host marks it", is_tunnel_request("", "", "Show.Example.org", "show.example.org"));
+    check("the tunnel's Host with a port", is_tunnel_request("", "", "show.example.org:443", "show.example.org"));
+    check("a LAN request is not", !is_tunnel_request("", "", "192.168.1.10:4480", "show.example.org"));
+    check("no tunnel host: a name is not", !is_tunnel_request("", "", "stage-pc.local", ""));
+    check("blank headers are not", !is_tunnel_request("  ", " ", "", ""));
+
+    RemoteAccess ra;
+    ra.set_enabled(true);
+    check("no tunnel host at first", ra.tunnel_host().empty());
+    check("a name is taken", ra.set_tunnel_host("Abc-Def.trycloudflare.com") == RemoteAccess::Result::Ok);
+    check("stored lower-case without port", ra.tunnel_host() == "abc-def.trycloudflare.com");
+    check("an IP is refused as a tunnel host", ra.set_tunnel_host("203.0.113.9") != RemoteAccess::Result::Ok);
+    check("…and the old one kept", ra.tunnel_host() == "abc-def.trycloudflare.com");
+    ra.set_allowed_hosts({"proxy.example"});
+    const auto hosts = ra.answer_hosts();
+    check("answer_hosts has the allowed hosts and the tunnel", hosts.size() == 2 &&
+          hosts[0] == "proxy.example" && hosts[1] == "abc-def.trycloudflare.com");
+    check("the tunnel host is answered to",
+          host_allowed("abc-def.trycloudflare.com", {}, ra.answer_hosts()));
+    check("cleared with an empty string", ra.set_tunnel_host("") == RemoteAccess::Result::Ok &&
+          ra.tunnel_host().empty());
+    check("cleared: no longer answered to",
+          !host_allowed("abc-def.trycloudflare.com", {}, ra.answer_hosts()));
+}
+
+static void test_handover() {
+    std::puts("-- hand-over codes");
+    RemoteAccess off;
+    check("no code while off", !off.issue_handover("Phone", T0).has_value());
+
+    RemoteAccess ra;
+    ra.set_enabled(true);
+    ra.set_tunnel_host("show.example.org");
+    auto h = ra.issue_handover("Safari on iPhone", T0);
+    check("a code is issued while on", h.has_value());
+    if (!h) return;
+    check("it says what it is", h->code.rfind("lph1_", 0) == 0);
+    check("it is long (32 random bytes)", h->code.size() >= 5 + 43);
+    check("it lasts two minutes", h->expires_in == 120);
+    const std::string file = ra.to_json().dump();
+    check("the code is not in the saved state", file.find(h->code) == std::string::npos &&
+          file.find(h->code.substr(5)) == std::string::npos);
+
+    auto r = ra.redeem(h->code, "", "198.51.100.7", T0 + 10s, U0);
+    check("a fresh code redeems", r.status == RemoteAccess::PairStatus::Ok);
+    check("…for a device token", r.token.rfind("lpd1_", 0) == 0);
+    check("…named after the device that asked", r.device.name == "Safari on iPhone");
+    check("…marked away", r.device.away);
+    check("the token works", ra.verify(r.token, U0 + 60).has_value());
+    auto again = ra.redeem(h->code, "", "198.51.100.7", T0 + 11s, U0);
+    check("a code works once", again.status == RemoteAccess::PairStatus::WrongPin && again.token.empty());
+
+    auto h2 = ra.issue_handover("", T0);
+    auto late = ra.redeem(h2->code, "", "198.51.100.8", T0 + 121s, U0);
+    check("an expired code is refused", late.status == RemoteAccess::PairStatus::WrongPin);
+
+    auto h3 = ra.issue_handover("", T0);
+    auto named = ra.redeem(h3->code, "Pixel", "198.51.100.9", T0 + 5s, U0);
+    check("the redeeming browser's name wins", named.status == RemoteAccess::PairStatus::Ok &&
+          named.device.name == "Pixel");
+
+    auto h4 = ra.issue_handover("", T0);
+    ra.set_tunnel_host("other.example.org");
+    check("a new tunnel address voids outstanding codes",
+          ra.redeem(h4->code, "", "198.51.100.10", T0 + 5s, U0).status == RemoteAccess::PairStatus::WrongPin);
+
+    auto h5 = ra.issue_handover("", T0);
+    ra.set_enabled(false);
+    ra.set_enabled(true);
+    check("switching off voids outstanding codes",
+          ra.redeem(h5->code, "", "198.51.100.11", T0 + 5s, U0).status == RemoteAccess::PairStatus::WrongPin);
+
+    // Own throttle: five bad codes block that address, and the PIN door for
+    // everyone else is untouched.
+    for (int i = 0; i < 5; ++i) ra.redeem("lph1_nonsense", "", "203.0.113.50", T0 + 20s, U0);
+    auto blocked = ra.redeem("lph1_nonsense", "", "203.0.113.50", T0 + 21s, U0);
+    check("bad codes block that address", blocked.status == RemoteAccess::PairStatus::Locked &&
+          blocked.retry_after > 0);
+    auto h6 = ra.issue_handover("", T0 + 21s);
+    check("another address still redeems",
+          ra.redeem(h6->code, "", "203.0.113.51", T0 + 22s, U0).status == RemoteAccess::PairStatus::Ok);
+    auto pin_ok = ra.pair(ra.pin(), "Laptop", "192.168.1.40", T0 + 22s, U0);
+    check("PIN pairing is not slowed by bad codes", pin_ok.status == RemoteAccess::PairStatus::Ok);
+    check("a PIN pairing is not away", !pin_ok.device.away);
+
+    std::size_t issued = 0;
+    for (std::size_t i = 0; i < kMaxHandovers + 5; ++i) if (ra.issue_handover("", T0 + 30s)) ++issued;
+    check("issuing past the bound keeps working (oldest dropped)", issued == kMaxHandovers + 5);
+}
+
+static void test_tunnel_persistence() {
+    std::puts("-- tunnel state on disk");
+    const fs::path dir = fs::temp_directory_path() / ("lp-remote-tunnel-test-" + std::to_string(randombytes_random()));
+    fs::remove_all(dir);
+    const fs::path file = dir / "remote-access.json";
+    std::string token;
+    {
+        RemoteAccess ra;
+        ra.set_path(file);
+        ra.set_enabled(true);
+        ra.set_tunnel_host("show.example.org");
+        auto h = ra.issue_handover("Phone", T0);
+        token = ra.redeem(h->code, "", "198.51.100.7", T0, U0).token;
+    }
+    RemoteAccess back;
+    back.set_path(file);
+    check("reloads", back.load());
+    check("the tunnel host survives a restart", back.tunnel_host() == "show.example.org");
+    const auto devs = back.devices();
+    check("the away flag survives a restart", devs.size() == 1 && devs[0].away);
+    check("an away device stays paired after a restart", back.verify(token, U0 + 3 * 24 * 3600).has_value());
+    fs::remove_all(dir);
+}
+
 int main() {
     if (sodium_init() < 0) { std::puts("FAIL  sodium_init"); return 1; }
     test_off_by_default();
@@ -332,6 +452,9 @@ int main() {
     test_persistence();
     test_hosts();
     test_client_key_and_origins();
+    test_tunnel_requests();
+    test_handover();
+    test_tunnel_persistence();
     std::printf("\n%s (%d failure%s)\n", failures ? "FAILED" : "OK", failures, failures == 1 ? "" : "s");
     return failures ? 1 : 0;
 }

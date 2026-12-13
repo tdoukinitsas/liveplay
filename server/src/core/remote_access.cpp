@@ -276,6 +276,13 @@ bool is_same_origin(std::string_view origin, std::string_view host_header) {
     return strip_default(o) == strip_default(h);
 }
 
+bool is_tunnel_request(std::string_view cf_connecting_ip, std::string_view cf_ray,
+                       std::string_view host_header, std::string_view tunnel_host) {
+    if (!trim(cf_connecting_ip).empty() || !trim(cf_ray).empty()) return true;
+    const std::string t = host_without_port(tunnel_host);
+    return !t.empty() && host_without_port(host_header) == t;
+}
+
 // ---------------------------------------------------------------------------
 // RemoteAccess
 // ---------------------------------------------------------------------------
@@ -315,6 +322,7 @@ bool RemoteAccess::load() {
         devices_.clear();
         allowed_hosts_.clear();
         trust_proxy_ = false;
+        tunnel_host_.clear();
         return false;
     }
 }
@@ -329,6 +337,7 @@ void RemoteAccess::from_json_locked(const json& j) {
     allowed_hosts_.clear();
     if (const auto it = j.find("allowedHosts"); it != j.end() && it->is_array())
         for (const auto& h : *it) if (h.is_string()) allowed_hosts_.push_back(h.get<std::string>());
+    tunnel_host_ = host_without_port(j.value("tunnelHost", std::string{}));
     devices_.clear();
     if (const auto it = j.find("devices"); it != j.end() && it->is_array()) {
         for (const auto& d : *it) {
@@ -338,6 +347,7 @@ void RemoteAccess::from_json_locked(const json& j) {
             r.device.name         = d.value("name", std::string{});
             r.device.created_at   = d.value("createdAt", std::int64_t{0});
             r.device.last_used_at = d.value("lastUsedAt", std::int64_t{0});
+            r.device.away         = d.value("away", false);
             r.hash                = d.value("hash", std::string{});
             r.saved_use           = r.device.last_used_at;
             if (!r.device.id.empty() && !r.hash.empty()) devices_.push_back(std::move(r));
@@ -350,11 +360,12 @@ json RemoteAccess::to_json_locked() const {
     for (const auto& r : devices_) {
         devs.push_back({{"id", r.device.id}, {"name", r.device.name},
                         {"createdAt", r.device.created_at},
-                        {"lastUsedAt", r.device.last_used_at}, {"hash", r.hash}});
+                        {"lastUsedAt", r.device.last_used_at}, {"away", r.device.away},
+                        {"hash", r.hash}});
     }
     return json{{"version", 1}, {"enabled", enabled_}, {"pin", pin_},
                 {"trustProxy", trust_proxy_}, {"allowedHosts", allowed_hosts_},
-                {"devices", devs}};
+                {"tunnelHost", tunnel_host_}, {"devices", devs}};
 }
 
 json RemoteAccess::to_json() const {
@@ -395,7 +406,7 @@ RemoteAccess::Result RemoteAccess::set_enabled(bool on) {
     std::lock_guard lock{mutex_};
     if (on && pin_.empty()) pin_ = make_pin();
     enabled_ = on;
-    if (!on) throttle_.clear();
+    if (!on) { throttle_.clear(); redeem_throttle_.clear(); handovers_.clear(); }
     return save_locked() ? Result::Ok : Result::IoError;
 }
 
@@ -448,6 +459,108 @@ RemoteAccess::Result RemoteAccess::set_allowed_hosts(std::vector<std::string> ho
     return save_locked() ? Result::Ok : Result::IoError;
 }
 
+std::string RemoteAccess::tunnel_host() const {
+    std::lock_guard lock{mutex_};
+    return tunnel_host_;
+}
+
+RemoteAccess::Result RemoteAccess::set_tunnel_host(const std::string& host) {
+    const std::string c = host_without_port(host);
+    if (!trim(host).empty() && (c.empty() || c.size() > 253 || is_ip_literal(c)))
+        return Result::BadPin;   // "invalid value": a tunnel always has a name
+    std::lock_guard lock{mutex_};
+    if (c != tunnel_host_) handovers_.clear();   // they point at the old address
+    tunnel_host_ = c;
+    return save_locked() ? Result::Ok : Result::IoError;
+}
+
+std::vector<std::string> RemoteAccess::answer_hosts() const {
+    std::lock_guard lock{mutex_};
+    std::vector<std::string> out = allowed_hosts_;
+    if (!tunnel_host_.empty()) out.push_back(tunnel_host_);
+    return out;
+}
+
+std::optional<RemoteAccess::Handover> RemoteAccess::issue_handover(const std::string& name_hint,
+                                                                   TimePoint now) {
+    ensure_sodium();
+    std::lock_guard lock{mutex_};
+    if (!enabled_) return std::nullopt;
+    handovers_.erase(std::remove_if(handovers_.begin(), handovers_.end(),
+                                    [&](const PendingHandover& h) { return h.expires <= now; }),
+                     handovers_.end());
+    // Bounded: the oldest outstanding code goes first.
+    if (handovers_.size() >= kMaxHandovers) handovers_.erase(handovers_.begin());
+
+    std::array<unsigned char, 32> secret{};
+    randombytes_buf(secret.data(), secret.size());
+    const std::string code = std::string{kHandoverPrefix} + to_base64(secret.data(), secret.size());
+    handovers_.push_back({hash_secret(code), now + std::chrono::seconds{kHandoverSeconds},
+                          name_hint.empty() ? std::string{} : clean_device_name(name_hint)});
+    return Handover{code, kHandoverSeconds};
+}
+
+RemoteAccess::PairResult RemoteAccess::redeem(const std::string& code, const std::string& device_name,
+                                              const std::string& key, TimePoint now,
+                                              std::int64_t now_unix) {
+    ensure_sodium();
+    std::lock_guard lock{mutex_};
+    PairResult r;
+    if (!enabled_) { r.status = PairStatus::Disabled; return r; }
+    if (const int wait = redeem_throttle_.retry_after(key, now); wait > 0) {
+        r.status = PairStatus::Locked;
+        r.retry_after = wait;
+        return r;
+    }
+    const std::string hash = hash_secret(code);
+    auto it = std::find_if(handovers_.begin(), handovers_.end(), [&](const PendingHandover& h) {
+        return h.expires > now && equal_ct(hash, h.hash);
+    });
+    if (code.rfind(kHandoverPrefix, 0) != 0 || it == handovers_.end()) {
+        redeem_throttle_.note_failure(key, now);
+        r.status = PairStatus::WrongPin;
+        r.retry_after = redeem_throttle_.retry_after(key, now);
+        return r;
+    }
+    const std::string hint = it->name_hint;
+    handovers_.erase(it);                       // once, whatever happens next
+    redeem_throttle_.note_success(key);
+    const std::string name = !trim(device_name).empty() ? device_name
+                           : !hint.empty()             ? hint
+                                                       : std::string{"Phone"};
+    return make_device_locked(name, now_unix, /*away=*/true);
+}
+
+RemoteAccess::PairResult RemoteAccess::make_device_locked(const std::string& name,
+                                                          std::int64_t now_unix, bool away) {
+    std::array<unsigned char, 32> secret{};
+    randombytes_buf(secret.data(), secret.size());
+    const std::string secret_b64 = to_base64(secret.data(), secret.size());
+
+    Record rec;
+    rec.device.id           = random_hex(8);
+    rec.device.name         = clean_device_name(name);
+    rec.device.created_at   = now_unix;
+    rec.device.last_used_at = now_unix;
+    rec.device.away         = away;
+    rec.saved_use           = now_unix;
+    rec.hash                = hash_secret(secret_b64);
+    devices_.push_back(rec);
+    // Bounded: the oldest unused pairing goes first.
+    if (devices_.size() > 64) {
+        auto oldest = std::min_element(devices_.begin(), devices_.end(),
+            [](const Record& a, const Record& b) { return a.device.last_used_at < b.device.last_used_at; });
+        devices_.erase(oldest);
+    }
+    save_locked();
+
+    PairResult r;
+    r.status = PairStatus::Ok;
+    r.device = rec.device;
+    r.token  = std::string{kDeviceTokenPrefix} + rec.device.id + "." + secret_b64;
+    return r;
+}
+
 RemoteAccess::PairResult RemoteAccess::pair(const std::string& pin, const std::string& device_name,
                                             const std::string& key, TimePoint now,
                                             std::int64_t now_unix) {
@@ -469,31 +582,7 @@ RemoteAccess::PairResult RemoteAccess::pair(const std::string& pin, const std::s
         return r;
     }
     throttle_.note_success(key);
-
-    std::array<unsigned char, 32> secret{};
-    randombytes_buf(secret.data(), secret.size());
-    const std::string secret_b64 = to_base64(secret.data(), secret.size());
-
-    Record rec;
-    rec.device.id           = random_hex(8);
-    rec.device.name         = clean_device_name(device_name);
-    rec.device.created_at   = now_unix;
-    rec.device.last_used_at = now_unix;
-    rec.saved_use           = now_unix;
-    rec.hash                = hash_secret(secret_b64);
-    devices_.push_back(rec);
-    // Bounded: the oldest unused pairing goes first.
-    if (devices_.size() > 64) {
-        auto oldest = std::min_element(devices_.begin(), devices_.end(),
-            [](const Record& a, const Record& b) { return a.device.last_used_at < b.device.last_used_at; });
-        devices_.erase(oldest);
-    }
-    save_locked();
-
-    r.status = PairStatus::Ok;
-    r.device = rec.device;
-    r.token  = std::string{kDeviceTokenPrefix} + rec.device.id + "." + secret_b64;
-    return r;
+    return make_device_locked(device_name, now_unix, /*away=*/false);
 }
 
 std::optional<RemoteAccess::Device> RemoteAccess::verify(std::string_view token,
