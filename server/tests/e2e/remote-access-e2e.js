@@ -95,6 +95,28 @@ function raw(p, headers = {}) {
   });
 }
 
+// Several requests over ONE kept-alive connection, the way a browser and
+// Cloudflare's tunnel send them. Statuses in order; 0 for a lost one.
+async function sameConnection(paths, headers = {}) {
+  const agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
+  const sockets = new Set();
+  const out = [];
+  for (const p of paths) {
+    out.push(await new Promise(resolve => {
+      const r = http.request({ host: '127.0.0.1', port: PORT, path: p, headers, agent }, res => {
+        sockets.add(res.socket);
+        res.resume();
+        res.on('end', () => resolve(res.statusCode));
+      });
+      r.on('error', () => resolve(0));
+      r.setTimeout(3000, () => { r.destroy(); resolve(0); });
+      r.end();
+    }));
+  }
+  agent.destroy();
+  return { statuses: out, connections: sockets.size };
+}
+
 function connect({ token, headers = {} } = {}) {
   return new Promise(resolve => {
     const url = `ws://127.0.0.1:${PORT}/ws` + (token ? `?access_token=${encodeURIComponent(token)}` : '');
@@ -132,9 +154,17 @@ const close = c => { try { c && c.ws && c.ws.close(); } catch { /* gone */ } };
   };
   const stop = async () => {
     if (!proc) return;
-    try { proc.kill(); } catch { /* gone */ }
+    const p = proc;
     proc = null;
-    await sleep(1200);
+    const exited = new Promise(resolve => p.once('exit', resolve));
+    try { p.kill(); } catch { /* gone */ }
+    // A server still answering on the port would be mistaken for the next
+    // one: give it a few seconds, then make sure.
+    if (!(await Promise.race([exited.then(() => true), sleep(4000).then(() => false)]))) {
+      try { p.kill('SIGKILL'); } catch { /* gone */ }
+      await exited;
+    }
+    await sleep(300);
   };
 
   // However the suite ends (a failure, an exception, Ctrl-C), its server goes
@@ -175,6 +205,15 @@ const close = c => { try { c && c.ws && c.ws.close(); } catch { /* gone */ } };
     ok('on: hashed asset cached long', /immutable/.test(r.headers.get('cache-control') || ''));
     r = await req('/playlist/some/route');
     ok('on: client route falls back to index', r.status === 200 && String(r.body).includes('LivePlay'));
+    // One connection, the way Cloudflare's tunnel keeps them: every file,
+    // and the API call after them, must come back. A catch-all that ended its
+    // response twice turned every second one into a stale 404 (a black page
+    // on the phone) and the API call after a file into an empty 200.
+    let kept = await sameConnection(['/_nuxt/app.js', '/_nuxt/app.js', '/', '/missing.js',
+                                     '/_nuxt/app.js', '/playlist/x', '/api/remote/status']);
+    ok('on: files over one kept-alive connection all arrive',
+       kept.connections === 1 && JSON.stringify(kept.statuses) === JSON.stringify([200, 200, 200, 404, 200, 200, 200]),
+       JSON.stringify(kept));
     r = await req('/missing.js');
     ok('on: missing asset is 404', r.status === 404);
     ok('on: a 404 is never kept (a proxy would cache it for hours)',
