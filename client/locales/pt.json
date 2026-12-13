@@ -1771,14 +1771,11 @@
   "tunnel": {
     "group": "Away from the venue",
     "desktopOnly": "The tunnel is run by the LivePlay app on the computer that runs the audio server.",
-    "quick": "Quick tunnel (no account)",
-    "named": "My own tunnel and domain",
     "hostname": "Public host name",
     "token": "Tunnel token",
     "tokenPlaceholder": "Paste the token from the Cloudflare dashboard",
     "tokenSaved": "Saved (encrypted). Paste a new one to replace it.",
     "tokenHelp": "Stored encrypted with this computer's keychain and never shown again.",
-    "noSecureStorage": "This computer has no secure storage for the token, so a named tunnel cannot be used here.",
     "forgetToken": "Forget token",
     "start": "Start tunnel",
     "stop": "Stop tunnel",
@@ -1799,7 +1796,6 @@
       "unsupported": "Cloudflare offers no cloudflared for this computer.",
       "download": "cloudflared could not be downloaded. Check the internet connection.",
       "badToken": "Cloudflare refused the token. Copy it again from the dashboard.",
-      "rateLimited": "Cloudflare is limiting quick tunnels right now. Trying again shortly.",
       "network": "Cloudflare is not reachable from here.",
       "exited": "cloudflared stopped unexpectedly.",
       "serverDown": "Waiting for the audio server."
@@ -1810,13 +1806,13 @@
       "originUnreachable": "A request reached this computer but not LivePlay's audio server at {service} (error 502). In the Cloudflare dashboard, {host} should point at type HTTP, URL {expected}."
     },
     "intro": "A Cloudflare Tunnel makes this computer reachable from the internet, so phones keep working on mobile data. It only works with accounts: every phone signs in with one. No router port has to be opened.",
-    "quickHelp": "A random https://….trycloudflare.com address. It changes every time the tunnel starts.",
-    "namedHelp": "A tunnel you created in Cloudflare (Zero Trust → Networks → Tunnels), with a public host name whose service is type HTTP, URL localhost:{port}. Same address every time.",
     "awayHelp": "The show computer runs a tunnel, so this phone can keep working on mobile data. Open the internet address and sign in there with your account.",
     "needsAccounts": "The tunnel only works with accounts, so nobody gets in through the internet without signing in. Set up an account first.",
     "needsAccountsRunning": "Accounts are off, so the tunnel lets nobody in. Set up an account, or stop the tunnel.",
     "openAccounts": "Open Accounts",
-    "qrHelp": "Scan with the phone's camera, then sign in with an account. The code holds the address only."
+    "qrHelp": "Scan with the phone's camera, then sign in with an account. The code holds the address only.",
+    "namedHelp": "You need a Cloudflare account with your own domain. Create a tunnel in the Cloudflare dashboard (Zero Trust → Networks → Tunnels) with a public host name whose service is type HTTP, URL localhost:{port}, then enter that host name and the tunnel's token here. The address stays the same every time.",
+    "noSecureStorage": "This computer has no secure storage for the token, so the tunnel cannot be used here."
   },
   "tunnelLock": {
     "title": "Set Up an Account First",
