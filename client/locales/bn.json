@@ -1851,6 +1851,11 @@
       "network": "Cloudflare is not reachable from here.",
       "exited": "cloudflared stopped unexpectedly.",
       "serverDown": "Waiting for the audio server."
+    },
+    "warning": {
+      "noRoute": "Cloudflare has no public host name {host} on this tunnel, so phones get an error. In the Cloudflare dashboard, add it to the tunnel with type HTTP and URL {expected}.",
+      "wrongService": "In the Cloudflare dashboard, {host} points at {service}, so phones get error 502. Change it to type HTTP and URL {expected} (not HTTPS).",
+      "originUnreachable": "A request reached this computer but not LivePlay's audio server at {service} (error 502). In the Cloudflare dashboard, {host} should point at type HTTP, URL {expected}."
     }
   }
 }

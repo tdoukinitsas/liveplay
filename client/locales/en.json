@@ -1811,7 +1811,7 @@
     "quick": "Quick tunnel (no account)",
     "quickHelp": "A random https://….trycloudflare.com address. It changes every time the tunnel starts, so phones paired away from the venue need a new one-time code after a restart.",
     "named": "My own tunnel and domain",
-    "namedHelp": "A tunnel you created in Cloudflare (Zero Trust → Networks → Tunnels), with a public host name whose service is http://localhost:{port}. Same address every time: phones stay paired.",
+    "namedHelp": "A tunnel you created in Cloudflare (Zero Trust → Networks → Tunnels), with a public host name whose service is type HTTP, URL localhost:{port}. Same address every time: phones stay paired.",
     "hostname": "Public host name",
     "token": "Tunnel token",
     "tokenPlaceholder": "Paste the token from the Cloudflare dashboard",
@@ -1851,6 +1851,11 @@
       "network": "Cloudflare is not reachable from here.",
       "exited": "cloudflared stopped unexpectedly.",
       "serverDown": "Waiting for the audio server."
+    },
+    "warning": {
+      "noRoute": "Cloudflare has no public host name {host} on this tunnel, so phones get an error. In the Cloudflare dashboard, add it to the tunnel with type HTTP and URL {expected}.",
+      "wrongService": "In the Cloudflare dashboard, {host} points at {service}, so phones get error 502. Change it to type HTTP and URL {expected} (not HTTPS).",
+      "originUnreachable": "A request reached this computer but not LivePlay's audio server at {service} (error 502). In the Cloudflare dashboard, {host} should point at type HTTP, URL {expected}."
     }
   }
 }
