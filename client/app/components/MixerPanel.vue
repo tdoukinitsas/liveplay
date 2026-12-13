@@ -13,11 +13,14 @@
          labelled buttons right, identical padding and height so the three
          views line up across the workspace. It sits above both the rail and
          the channel view, which keeps its own bus header below this one. -->
-    <header class="mixer-header">
+    <!-- On a phone in Show Mode the header would hold nothing but the PFL
+         clear; it only appears while something is in the phones. -->
+    <header v-if="!(isCompact && showMode && pflCount === 0)" class="mixer-header">
       <h2>{{ t('mixer.title') }}</h2>
       <div class="mixer-header-right">
         <MixerActions
           class="mixer-header-actions"
+          :editable="!(isCompact && showMode)"
           :pfl-count="pflCount"
           @add="addBus"
           @clear-pfl="clearPfl"
@@ -45,6 +48,32 @@
       @close="detailsId = ''"
       @open-output-map="openOutputMap()"
     />
+
+    <!-- A phone: rows instead of strips, the fader across the screen's width
+         (MixerPhoneRow.vue). Same buses, same order, same calls; the desk's
+         rail is untouched. Preview and Master stay pinned below the list. -->
+    <div v-else-if="isCompact" class="mixer__phone">
+      <div class="mixer__phonelist">
+        <MixerPhoneRow
+          v-for="bus in railBuses"
+          :key="bus.id"
+          :bus="bus"
+          :show-mode="showMode"
+          @patch="onPatch"
+          @open="openDetails"
+        />
+      </div>
+      <div class="mixer__phonepinned">
+        <MixerPhoneRow
+          v-for="bus in pinnedBuses"
+          :key="bus.id"
+          :bus="bus"
+          :show-mode="showMode"
+          @patch="onPatch"
+          @open="openDetails"
+        />
+      </div>
+    </div>
 
     <div v-else class="mixer__body">
       <!-- The rail: every bus without a role, in `order`. Strips are dragged
@@ -108,6 +137,7 @@ import type { OutputMap } from '~/composables/useLiveplayServer';
 import MixerStrip from './MixerStrip.vue';
 import MixerChannelDetails from './MixerChannelDetails.vue';
 import MixerActions from './MixerActions.vue';
+import MixerPhoneRow from './MixerPhoneRow.vue';
 import PaneControls from './PaneControls.vue';
 
 const props = withDefaults(
@@ -134,7 +164,13 @@ function showChannel(id: string) {
 
 const server = useLiveplayServer();
 const { t } = useLocalization();
-// The mixer deliberately does NOT read useUiMode(). Show Mode hides edit
+// On a phone the mixer is a list of rows (MixerPhoneRow.vue) rather than the
+// rail, and there Show Mode does apply: it hides what reroutes the show (add
+// bus, outputs, the channel view's way in), leaving levels, mute and PFL.
+const { isCompact } = useCompactLayout();
+const { uiMode } = useUiMode();
+const showMode = computed(() => uiMode.value === 'playback');
+// On the desk, the mixer deliberately does NOT read useUiMode(). Show Mode hides edit
 // affordances and enlarges touch targets elsewhere, but a mixer strip is not
 // a target you hit once — it is a position you learn, and the rail has to
 // stay the same rail in both modes.
@@ -455,6 +491,23 @@ async function dropBus(id: string, dropIndex: number) {
 .mixer-header-actions { flex: 0 0 auto; }
 
 .mixer__body { display: flex; flex: 1; min-height: 0; min-width: 0; }
+
+/* Phone: the rows scroll; Preview and Master stay put below them, so the
+   house level is always one thumb away. */
+.mixer__phone { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.mixer__phonelist {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+.mixer__phonepinned {
+  flex: none;
+  border-top: 2px solid var(--color-border, #444);
+  max-height: 60%;
+  overflow-y: auto;
+}
 .mixer__strips {
   /* Positioned so the drop marker's offsetLeft is measured against it. */
   position: relative;

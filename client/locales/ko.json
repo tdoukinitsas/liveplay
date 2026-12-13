@@ -1177,7 +1177,8 @@
       "grHint": "리미터가 지금 출력을 얼마나 줄이고 있는지",
       "ceiling": "실링",
       "settingsHint": "리미터는 설정 › 오디오 및 미터에서 켜고 끕니다. 실링은 출력 대상에 따라 정해집니다."
-    }
+    },
+    "phoneFineHint": "Tap for fine steps"
   },
   "migration": {
     "title": "이 프로젝트는 이전 버전의 LivePlay에서 만들어져 업데이트되었습니다.",
