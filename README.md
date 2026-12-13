@@ -106,7 +106,7 @@ On a phone the window shows one pane at a time, with GO and Stop at the bottom a
 Paired phones can keep working over mobile data through a [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/). The show computer connects out to Cloudflare, so no router port is opened. Under **Settings → Phone Remote → Away from the venue**, choose:
 
 - **Quick tunnel**: no account. You get a random `https://….trycloudflare.com` address, which changes every time the tunnel starts.
-- **My own tunnel and domain**: create a tunnel in the Cloudflare dashboard (Zero Trust → Networks → Tunnels) with a public host name whose service is `http://localhost:4480`, then enter that host name and the tunnel's token. The address stays the same, so phones stay paired across restarts.
+- **My own tunnel and domain**: create a tunnel in the Cloudflare dashboard (Zero Trust → Networks → Tunnels) with a public host name whose service is type **HTTP** (not HTTPS), URL `localhost:4480`, then enter that host name and the tunnel's token. Only run the tunnel from LivePlay: don't also install the connector the dashboard offers (`cloudflared service install`). If the route points anywhere else, phones get error 502, and Settings says what the dashboard has instead. The address stays the same, so phones stay paired across restarts.
 
 Then click **Start tunnel**. On first use LivePlay downloads Cloudflare's `cloudflared` and runs it only if its SHA-256 matches the checksum pinned in the app. The token is stored encrypted with the computer's keychain. While the tunnel runs, the computer does not sleep; if `cloudflared` stops, it is restarted. It stops when LivePlay quits and starts again with LivePlay.
 
