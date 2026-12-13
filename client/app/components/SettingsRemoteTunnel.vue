@@ -9,20 +9,10 @@
 
     <p v-if="!bridge" class="settings-help settings-help--muted">{{ t('tunnel.desktopOnly') }}</p>
     <template v-else-if="snap">
-      <div class="tunnel-modes" role="radiogroup" :aria-label="t('tunnel.group')">
-        <label class="settings-label settings-label--checkbox">
-          <input type="radio" value="quick" :checked="mode === 'quick'" :disabled="busy" @change="setMode('quick')" />
-          {{ t('tunnel.quick') }}
-        </label>
-        <p class="settings-help settings-help--muted">{{ t('tunnel.quickHelp') }}</p>
-        <label class="settings-label settings-label--checkbox">
-          <input type="radio" value="named" :checked="mode === 'named'" :disabled="busy" @change="setMode('named')" />
-          {{ t('tunnel.named') }}
-        </label>
-        <p class="settings-help settings-help--muted">{{ t('tunnel.namedHelp', { port }) }}</p>
-      </div>
-
-      <div v-if="mode === 'named'" class="tunnel-named">
+      <!-- Only the operator's own tunnel and domain: a fixed address the
+           phones keep, never a random quick-tunnel one. -->
+      <p class="settings-help settings-help--muted">{{ t('tunnel.namedHelp', { port }) }}</p>
+      <div class="tunnel-named">
         <label class="settings-label">{{ t('tunnel.hostname') }}</label>
         <input v-model="hostDraft" class="settings-input" type="text" spellcheck="false"
                autocomplete="off" placeholder="remote.example.org" :disabled="busy" />
@@ -60,9 +50,12 @@
         {{ snap.config.enabled ? t('tunnel.needsAccountsRunning') : t('tunnel.needsAccounts') }}
         <button class="settings-link" type="button" @click="openAccounts">{{ t('tunnel.openAccounts') }}</button>
       </p>
+      <p v-if="!snap.config.enabled && accountsOn && !configured" class="settings-help settings-help--muted">
+        {{ t('tunnel.reason.namedIncomplete') }}
+      </p>
       <div class="settings-actions">
         <button v-if="!snap.config.enabled" class="settings-btn settings-btn--primary"
-                :disabled="busy || !accountsOn" @click="start">
+                :disabled="busy || !accountsOn || !configured" @click="start">
           <span class="material-symbols-rounded">public</span>{{ t('tunnel.start') }}
         </button>
         <button v-else class="settings-btn" :disabled="busy" @click="stop">
@@ -114,7 +107,7 @@ interface TunnelSnapshot {
   warning?: { code: 'noRoute' | 'wrongService' | 'originUnreachable'; service: string | null;
              host: string; expected: string } | null;
   version: string | null;
-  config: { enabled: boolean; mode: 'quick' | 'named'; hostname: string; hasToken: boolean; canStoreToken: boolean };
+  config: { enabled: boolean; hostname: string; hasToken: boolean; canStoreToken: boolean };
 }
 
 const snap       = ref<TunnelSnapshot | null>(null);
@@ -125,8 +118,9 @@ const tokenDraft = ref('');
 const syncedByUs = ref(false);
 
 const port      = computed(() => props.settings.port);
-const mode      = computed(() => snap.value?.config.mode ?? 'quick');
 const accountsOn = computed(() => !!server.authRequired);
+// Host name and token saved: the only kind of tunnel there is can start.
+const configured = computed(() => !!snap.value?.config.hostname && !!snap.value?.config.hasToken);
 const namedDirty = computed(() => !!snap.value &&
   (hostDraft.value.trim() !== snap.value.config.hostname || !!tokenDraft.value.trim()));
 
@@ -146,7 +140,6 @@ async function call(fn: () => Promise<any>) {
   finally { busy.value = false; }
 }
 
-const setMode     = (m: 'quick' | 'named') => call(() => bridge.setConfig({ mode: m }));
 const saveNamed   = async () => {
   const patch: any = { hostname: hostDraft.value.trim() };
   if (tokenDraft.value.trim()) patch.token = tokenDraft.value.trim();
@@ -161,7 +154,7 @@ const openAccounts = () => openSettings('users');
 
 // ---- What the status line says ------------------------------------------------
 const REASONS = ['remoteMode', 'namedIncomplete', 'unverified', 'unsupported', 'download',
-                 'badToken', 'rateLimited', 'network', 'exited', 'serverDown'];
+                 'badToken', 'network', 'exited', 'serverDown'];
 const reasonText = computed(() => {
   const r = snap.value?.error;
   if (!r) return '';
@@ -240,8 +233,7 @@ onBeforeUnmount(() => {
 }
 .settings-help--muted { opacity: 0.6; font-size: 12px; }
 .settings-help--warn  { color: #ffc400; }
-.tunnel-modes .settings-help { margin: 0 0 8px 24px; }
-.tunnel-named { margin: 4px 0 8px 24px; display: flex; flex-direction: column; gap: 4px; }
+.tunnel-named { margin: 4px 0 8px; display: flex; flex-direction: column; gap: 4px; }
 .tunnel-status {
   display: flex;
   align-items: center;
