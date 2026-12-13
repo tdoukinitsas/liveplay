@@ -36,9 +36,11 @@ const http = require('http');
 const EXE = process.argv[2] || path.join('server', 'build', 'Release',
   process.platform === 'win32' ? 'liveplay-server.exe' : 'liveplay-server');
 const PORT     = Number(process.env.LIVEPLAY_E2E_PORT) || 4574;
-const EXE_DIR  = path.dirname(path.resolve(EXE));
-const STATE    = path.join(EXE_DIR, 'remote-access.json');
-const BACKUP   = STATE + '.e2e-backup';
+// Its own data folder. Without one the server keeps its state beside the
+// executable, which is where the desktop app's server keeps the real phone
+// remote settings: the suite would switch them, change the PIN and sign
+// devices out.
+const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'lp-remote-e2e-'));
 
 // A throwaway web root, so the suite does not depend on a client build.
 const WEB_ROOT = process.argv[3] || fs.mkdtempSync(path.join(os.tmpdir(), 'lp-webroot-'));
@@ -113,7 +115,9 @@ const close = c => { try { c && c.ws && c.ws.close(); } catch { /* gone */ } };
 (async () => {
   let proc = null;
   const start = async () => {
-    proc = spawn(EXE, ['--port', String(PORT), '--web-root', WEB_ROOT],
+    // Loopback only: this server turns phone remote on, and is nobody's to reach.
+    proc = spawn(EXE, ['--port', String(PORT), '--bind', '127.0.0.1', '--data-dir', DATA_DIR,
+                       '--web-root', WEB_ROOT],
                  { stdio: 'ignore', windowsHide: true });
     for (let i = 0; i < 40; i++) {
       const r = await req('/api/health');
@@ -129,8 +133,11 @@ const close = c => { try { c && c.ws && c.ws.close(); } catch { /* gone */ } };
     await sleep(1200);
   };
 
-  let hadExisting = false;
-  if (fs.existsSync(STATE)) { fs.renameSync(STATE, BACKUP); hadExisting = true; }
+  // However the suite ends (a failure, an exception, Ctrl-C), its server goes
+  // with it: a stray one would keep phone remote on, on a port of its own.
+  const killNow = () => { try { proc && proc.kill(); } catch { /* gone */ } };
+  process.on('exit', killNow);
+  for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { killNow(); process.exit(130); });
 
   try {
     ok('server starts', await start());
@@ -260,8 +267,7 @@ const close = c => { try { c && c.ws && c.ws.close(); } catch { /* gone */ } };
     await req('/api/remote', { method: 'PATCH', body: { enabled: false } });
   } finally {
     await stop();
-    try { fs.rmSync(STATE, { force: true }); } catch { /* fine */ }
-    if (hadExisting) fs.renameSync(BACKUP, STATE);
+    fs.rmSync(DATA_DIR, { recursive: true, force: true });
     if (!process.argv[3]) fs.rmSync(WEB_ROOT, { recursive: true, force: true });
   }
   console.log(failures ? `\n${failures} FAILED` : '\nALL PASSED');
