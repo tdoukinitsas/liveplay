@@ -494,8 +494,9 @@ std::int64_t unix_now() {
 // The renderer's files, for phone remote
 // ---------------------------------------------------------------------------
 // A static file server with one job, so it is small on purpose: GET/HEAD
-// only, no directory listings, no percent-decoding (the build has no such
-// names), nothing outside the web root (checked after resolving symlinks),
+// only, no directory listings, %XX decoded once and then checked (an escaped
+// separator is refused), nothing outside the web root (checked after
+// resolving symlinks),
 // and the single-page-app fallback to index.html for paths without an
 // extension. Hashed build assets are cached for a year; everything else is
 // revalidated, so a new install is picked up on the next load.
@@ -503,8 +504,13 @@ crow::response serve_web_ui(const std::string& web_root, const crow::request& re
     namespace fs = std::filesystem;
     if (req.method != crow::HTTPMethod::Get && req.method != crow::HTTPMethod::Head)
         return crow::response{405};
-    std::string path = req.url;
-    if (const auto q = path.find('?'); q != std::string::npos) path.resize(q);
+    std::string raw = req.url;
+    if (const auto q = raw.find('?'); q != std::string::npos) raw.resize(q);
+    // Decoded once, then checked as decoded: a proxy may escape what a browser
+    // on the LAN sends plain (Cloudflare sends the `@` in a file name as %40).
+    const auto decoded = core::decode_url_path(raw);
+    if (!decoded) return crow::response{404};
+    std::string path = *decoded;
     if (path.rfind("/api", 0) == 0 || path == "/ws") return crow::response{404};
     if (path.empty() || path.front() != '/' || path.find("..") != std::string::npos ||
         path.find('\\') != std::string::npos || path.find('%') != std::string::npos ||
@@ -3224,6 +3230,11 @@ void ControlServer::install_routes() {
                 res = serve_web_ui(cfg_.web_root, req);
             else
                 res = crow::response{404};
+            // Never keep a refusal. Without this, Cloudflare stamps its own
+            // four-hour max-age on a 404, and a file that was missing once
+            // (a build in progress, phone remote still off) stays missing for
+            // the phone long after the server has it.
+            if (res.code != 200) res.set_header("Cache-Control", "no-store");
             res.end();
         });
 
