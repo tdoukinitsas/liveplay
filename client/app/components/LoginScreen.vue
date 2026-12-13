@@ -4,7 +4,25 @@
       <!-- Phone remote: this browser is not paired yet. One field, the PIN
            shown on the show computer; the device name is pre-filled and only
            matters for the list of paired devices there. -->
-      <div v-if="pairing" class="lgn-dialog">
+      <!-- Phone remote through the Cloudflare Tunnel, not paired at this
+           address yet. The PIN is refused here (it would be guessable from
+           the whole internet), so there is no form: the way in is a one-time
+           code, from the show computer or from this phone on the Wi-Fi. -->
+      <div v-if="pairing && server.viaTunnel" class="lgn-dialog">
+        <div class="lgn-header">
+          <span class="material-symbols-rounded lgn-icon">public</span>
+          <h2>{{ t('pair.awayTitle') }}</h2>
+        </div>
+        <p v-if="pairMessage" class="lgn-error" role="alert">{{ pairMessage }}</p>
+        <p class="lgn-body">{{ t('pair.awayMessage') }}</p>
+        <ol class="lgn-steps">
+          <li>{{ t('pair.awayStepWifi') }}</li>
+          <li>{{ t('pair.awayStepCode') }}</li>
+        </ol>
+        <p class="lgn-hint">{{ t('pair.awayHint') }}</p>
+      </div>
+
+      <div v-else-if="pairing" class="lgn-dialog">
         <div class="lgn-header">
           <span class="material-symbols-rounded lgn-icon">phonelink_lock</span>
           <h2>{{ t('pair.title') }}</h2>
@@ -208,6 +226,8 @@ const pairMessage = computed(() => {
   if (!e) return null;
   if (e === 'wrong')  return wait.value > 0 ? t('pair.wrongWait', { seconds: wait.value }) : t('pair.wrong');
   if (e === 'locked') return t('pair.locked', { seconds: wait.value });
+  if (e === 'codeInvalid') return t('pair.codeInvalid');
+  if (e === 'codeLocked')  return t('pair.codeLocked');
   return t('pair.failed', { error: e });
 });
 
@@ -378,6 +398,13 @@ function openServerSettings() {
 .lgn-btn .material-symbols-rounded { font-size: 16px; }
 .lgn-spinner { animation: lgn-spin 1.1s linear infinite; }
 @keyframes lgn-spin { to { transform: rotate(360deg); } }
+.lgn-steps {
+  margin: 0 0 4px;
+  padding-left: 20px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.lgn-steps li + li { margin-top: 6px; }
 .lgn-hint {
   font-size: 11px;
   color: var(--color-text-secondary);

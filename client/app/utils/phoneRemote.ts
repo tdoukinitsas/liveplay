@@ -28,3 +28,11 @@ export function guessDeviceName(ua: string = typeof navigator !== 'undefined' ? 
     : /Safari\//.test(ua) ? 'Safari' : '';
   return browser ? `${browser} on ${os}` : os;
 }
+
+// The one-time hand-over code in a page address (https://host/#handover=lph1_…),
+// or null. In the fragment because a browser never sends that part to the
+// server, Cloudflare or a proxy log.
+export function takeHandoverCode(hash: string | undefined | null): string | null {
+  const m = /^#handover=(lph1_[A-Za-z0-9_-]{20,128})$/.exec(String(hash || ''));
+  return m ? m[1] : null;
+}

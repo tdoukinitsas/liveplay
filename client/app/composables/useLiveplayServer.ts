@@ -23,7 +23,7 @@
 // =====================================================================
 import { reactive, ref, shallowRef, computed } from 'vue';
 import type { Bus, BusDsp } from '~/types/project';
-import { pageServerBase, guessDeviceName } from '~/utils/phoneRemote';
+import { pageServerBase, guessDeviceName, takeHandoverCode } from '~/utils/phoneRemote';
 import type {
   EventConnection,
   EventTestRequest,
@@ -54,7 +54,8 @@ export interface MissingMediaEntry {
 }
 
 /** GET /api/remote: phone remote settings, for this machine's Settings pane. */
-export interface RemoteDevice { id: string; name: string; createdAt: number; lastUsedAt: number }
+// `away`: paired through the tunnel with a one-time code, not on the venue Wi-Fi.
+export interface RemoteDevice { id: string; name: string; createdAt: number; lastUsedAt: number; away?: boolean }
 export interface RemoteSettings {
   enabled: boolean;
   pin: string;
@@ -65,8 +66,14 @@ export interface RemoteSettings {
   bind: string;
   servesUi: boolean;
   pausedFor: number;
+  // The Cloudflare Tunnel's host name while one runs (set by the desktop app),
+  // else null.
+  tunnelHost?: string | null;
   devices: RemoteDevice[];
 }
+
+/** POST /api/remote/handover: a one-time code onto the tunnel's address. */
+export interface RemoteHandover { code: string; expiresIn: number; url: string }
 
 /** GET /api/outputs: the machine's logical-output map, plus the built-in names. */
 export interface OutputMapChannel { device: string; hwChannel: number }
@@ -151,6 +158,27 @@ function createClient() {
   // Bumped on every remote_changed broadcast, so the Settings pane re-reads
   // the device list when a phone pairs (which does not change `enabled`).
   const remoteRevision = ref(0);
+  // This page came through the Cloudflare Tunnel: no PIN here, only a
+  // one-time code from the show computer or from a phone already paired.
+  const viaTunnel      = ref(false);
+  // https://<tunnel host> while a tunnel runs, for a phone on the venue Wi-Fi
+  // that wants to carry on away from it. Only told to paired devices.
+  const tunnelUrl      = ref<string | null>(null);
+  // A one-time code that arrived in this page's address (#handover=…). Taken
+  // out of the address at once, so it is not in the history or a bookmark,
+  // and redeemed once the server has said pairing is needed.
+  let pendingHandover: string | null = null;
+  function dropHandoverFromAddress() {
+    if (!takeHandoverCode(window.location.hash)) return;
+    try { window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search); }
+    catch { /* the code is single-use; leaving it visible is untidy, not unsafe */ }
+  }
+  if (IN_BROWSER && typeof window !== 'undefined') {
+    pendingHandover = takeHandoverCode(window.location.hash);
+    // Now, and again once it is used: the router's first navigation can put
+    // back the address it read before this ran.
+    dropHandoverFromAddress();
+  }
 
   function loadStoredToken(): string {
     try { return window.localStorage?.getItem('liveplay.authToken') || ''; }
@@ -549,6 +577,8 @@ function createClient() {
           if (payload.op === 'remote_changed') {
             remoteEnabled.value = !!payload.enabled;
             remoteRevision.value++;   // a device paired or was revoked, too
+            // A tunnel opened or closed: a phone learns its address here.
+            if (IN_BROWSER) void checkPairing();
           }
           // D12/D17 — a legacy project (pre-mixer-buses) was just migrated on
           // load. The server sends this once, to every connected client, only
@@ -766,11 +796,57 @@ function createClient() {
       remoteEnabled.value = !!s.enabled;
       pinLength.value     = Number(s.pinLength) || 6;
       needsPairing.value  = !!s.pairingRequired;
+      viaTunnel.value     = !!s.viaTunnel;
+      tunnelUrl.value     = typeof s.tunnelUrl === 'string' ? s.tunnelUrl : null;
     } catch {
       // An older server without phone remote, or unreachable: nothing to pair.
       remoteEnabled.value = false;
       needsPairing.value  = false;
+      tunnelUrl.value     = null;
     }
+    if (pendingHandover) {
+      const code = pendingHandover;
+      pendingHandover = null;
+      dropHandoverFromAddress();
+      // Already paired on this address: the code is simply not needed.
+      if (needsPairing.value) await redeem(code);
+    }
+  }
+
+  // A one-time code (from the show computer's QR code, or handed over by this
+  // phone on the venue Wi-Fi) for a device token at this address.
+  async function redeem(code: string, deviceName = guessDeviceName()): Promise<boolean> {
+    pairError.value = null;
+    try {
+      const res = await fetch(httpBase.value + '/api/remote/redeem', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code, deviceName }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        pairError.value = res.status === 401 ? 'codeInvalid'
+          : res.status === 429 ? 'codeLocked'
+          : (body?.error || String(res.status));
+        return false;
+      }
+      storeToken(body.token || '');
+      needsPairing.value = false;
+      hasEverConnected = false;
+      disconnect();
+      connect();
+      return true;
+    } catch (e) {
+      pairError.value = String(e);
+      return false;
+    }
+  }
+
+  // Ask the server for a one-time code onto the tunnel's address. A paired
+  // phone uses it to carry itself over; the show computer shows it as a QR
+  // code. Throws with the server's reason on refusal.
+  async function requestHandover(): Promise<RemoteHandover> {
+    return rest<RemoteHandover>('/api/remote/handover', { method: 'POST', body: '{}' });
   }
 
   async function pair(pin: string, deviceName = guessDeviceName()): Promise<boolean> {
@@ -1348,7 +1424,8 @@ function createClient() {
     return rest<RemoteSettings>('/api/remote');
   }
   async function patchRemote(patch: Partial<{ enabled: boolean; pin: string; trustProxy: boolean;
-                                              allowedHosts: string[] }>): Promise<RemoteSettings> {
+                                              allowedHosts: string[];
+                                              tunnelHost: string | null }>): Promise<RemoteSettings> {
     return rest<RemoteSettings>('/api/remote', { method: 'PATCH', body: JSON.stringify(patch) });
   }
   async function revokeRemoteDevice(id: string): Promise<RemoteSettings> {
@@ -2038,7 +2115,11 @@ function createClient() {
     pairError,
     pairRetryAfter,
     remoteRevision,
+    viaTunnel,
+    tunnelUrl,
     pair,
+    redeem,
+    requestHandover,
     checkPairing,
     fetchRemote,
     patchRemote,

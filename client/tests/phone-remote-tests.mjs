@@ -10,7 +10,9 @@
 //   * the device name sent at pairing is a plain description, never more than
 //     the browser already says about itself;
 //   * Show Mode is followed by default on the desktop and NOT in a browser, and
-//     a stored choice beats either default.
+//     a stored choice beats either default;
+//   * a one-time hand-over code is only taken from an address fragment of
+//     exactly its own shape (#handover=lph1_…).
 //
 // The server half (PIN, lockout, device tokens, Host allow-list) is covered by
 // server/tests/remote_access_test.cpp and server/tests/e2e/remote-access-e2e.js.
@@ -80,6 +82,15 @@ eq(U.readFollowShowMode('1', true), true, 'a browser that chose to follow');
 eq(U.readFollowShowMode('0', false), false, 'a desktop that opted out');
 eq(U.readFollowShowMode('yes', false), true, 'garbage means the default (desktop)');
 eq(U.readFollowShowMode('yes', true), false, 'garbage means the default (browser)');
+
+const code = 'lph1_' + 'A1b2-_'.repeat(7) + 'x';
+eq(R.takeHandoverCode('#handover=' + code), code, 'a hand-over code');
+eq(R.takeHandoverCode('#handover=' + code + '&x=1'), null, 'nothing may trail the code');
+eq(R.takeHandoverCode('#handover=lpd1_abc.def' + 'x'.repeat(30)), null, 'a device token is not a hand-over code');
+eq(R.takeHandoverCode('#handover=lph1_short'), null, 'too short');
+eq(R.takeHandoverCode('#/settings/remote'), null, 'a settings route');
+eq(R.takeHandoverCode(''), null, 'no fragment');
+eq(R.takeHandoverCode(undefined), null, 'no location');
 
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`phone-remote: ${passes} passed, ${failures} failed`);

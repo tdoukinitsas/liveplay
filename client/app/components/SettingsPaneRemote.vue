@@ -9,6 +9,23 @@
     <!-- Only the computer running the server (or an administrator, once
          accounts are on) may change this. A phone, or a desk connected to a
          server elsewhere, is told so rather than shown controls that 403. -->
+    <!-- A paired phone on the venue Wi-Fi, while a tunnel runs: carry on
+         at the tunnel's address with a one-time code, no PIN needed there. -->
+    <section v-if="awayOffer" class="settings-field">
+      <h4 class="settings-group-title">{{ t('tunnel.awayTitle') }}</h4>
+      <p class="settings-help">{{ t('tunnel.awayHelp') }}</p>
+      <div class="settings-actions">
+        <button class="settings-btn settings-btn--primary" :disabled="busy" @click="goAway">
+          <span class="material-symbols-rounded">public</span>{{ t('tunnel.awayButton') }}
+        </button>
+      </div>
+      <p v-if="awayError" class="settings-help settings-help--warn">{{ awayError }}</p>
+    </section>
+    <p v-if="inBrowser && server.viaTunnel" class="settings-notice settings-notice--info">
+      <span class="material-symbols-rounded">public</span>
+      {{ t('tunnel.viaTunnelNote') }}
+    </p>
+
     <p v-if="forbidden" class="settings-notice settings-notice--info">
       <span class="material-symbols-rounded">lock</span>
       {{ t('remote.onlyHere') }}
@@ -86,6 +103,8 @@
             </p>
           </div>
         </section>
+
+        <SettingsRemoteTunnel v-if="server.isLocalServer && !inBrowser" :settings="settings" @changed="adopt" />
       </template>
 
       <!-- ============================================================
@@ -101,7 +120,7 @@
             <span class="remote-device-main">
               <span class="remote-device-name">{{ d.name }}</span>
               <span class="remote-device-meta">
-                {{ t('remote.lastUsed', { when: when(d.lastUsedAt) }) }}
+                {{ t('remote.lastUsed', { when: when(d.lastUsedAt) }) }}<template v-if="d.away"> · {{ t('tunnel.awayDevice') }}</template>
               </span>
             </span>
             <button class="settings-btn" :disabled="busy" @click="revoke(d.id)">{{ t('remote.revoke') }}</button>
@@ -142,6 +161,7 @@
 <script setup lang="ts">
 import { encode } from 'uqr';
 import type { RemoteSettings } from '~/composables/useLiveplayServer';
+import { IN_BROWSER } from '~/composables/useLiveplayServer';
 
 const { t } = useLocalization();
 const server = useLiveplayServer();
@@ -158,6 +178,27 @@ const hostsDraft  = ref('');
 const trustDraft  = ref(false);
 const lanAddresses = ref<string[]>([]);
 const selectedUrl  = ref('');
+
+const inBrowser = IN_BROWSER;
+
+// ---- Away from the venue (a phone, while a tunnel runs) ---------------------
+const awayOffer = computed(() => inBrowser && !!server.tunnelUrl && !server.viaTunnel);
+const awayError = ref<string | null>(null);
+async function goAway() {
+  busy.value = true;
+  awayError.value = null;
+  try {
+    const h = await server.requestHandover();
+    window.location.assign(h.url);
+  } catch (e: any) {
+    const msg = String(e?.message ?? e);
+    const m = /\{.*\}/.exec(msg);
+    let reason = msg;
+    if (m) { try { reason = JSON.parse(m[0]).error || msg; } catch { /* as is */ } }
+    awayError.value = reason;
+    busy.value = false;
+  }
+}
 
 const pinDraftValid = computed(() => /^\d{6,10}$/.test(pinDraft.value));
 
@@ -260,6 +301,7 @@ function when(unix: number): string {
 
 onMounted(async () => {
   void load();
+  if (inBrowser) void server.checkPairing();
   try {
     const list = await (window as any).electronAPI?.liveplayServer?.getLanAddresses?.();
     if (Array.isArray(list) && server.isLocalServer) lanAddresses.value = list.map((a: any) => a.address);
