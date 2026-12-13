@@ -10,7 +10,7 @@ const path = require('path');
 const http = require('http');
 const {
   ASSETS, assetKey, assetFor, parseQuickTunnelUrl, isConnectedLine,
-  normalizeHostname, hostOf, backoffMs, TunnelManager,
+  normalizeHostname, hostOf, backoffMs, TunnelManager, ingressServiceFor, serviceIsLocal, originFailure,
 } = require('../electron/tunnel');
 
 let failures = 0;
@@ -41,6 +41,27 @@ check('no URL in ordinary output', parseQuickTunnelUrl('INF Starting tunnel'), n
 check('a look-alike domain is not taken',
   parseQuickTunnelUrl('https://evil.trycloudflare.com.example.org'), null);
 check('connected line', isConnectedLine('INF Registered tunnel connection connIndex=0'), true);
+
+// What the dashboard routes a named tunnel to, from cloudflared's log line.
+const cfgLine = (ingress) =>
+  `2026-12-13T18:00:00Z INF Updated to new configuration config=${JSON.stringify(JSON.stringify({ ingress, 'warp-routing': { enabled: false } }))} version=2`;
+check('route read from the log', ingressServiceFor(cfgLine([
+  { hostname: 'other.example.org', service: 'http://localhost:80' },
+  { hostname: 'Remote.Example.org', service: 'https://localhost:4480' },
+  { service: 'http_status:404' }]), 'remote.example.org'), 'https://localhost:4480');
+check('wildcard route', ingressServiceFor(cfgLine([{ hostname: '*.example.org', service: 'http://127.0.0.1:4480' }]),
+  'remote.example.org'), 'http://127.0.0.1:4480');
+check('no route for the host', ingressServiceFor(cfgLine([{ service: 'http_status:404' }]), 'remote.example.org'), null);
+check('other lines are not routes', ingressServiceFor('INF Registered tunnel connection', 'remote.example.org'), undefined);
+check('localhost is the audio server', serviceIsLocal('http://localhost:4480', 4480), true);
+check('127.0.0.1 is the audio server', serviceIsLocal('http://127.0.0.1:4480/', 4480), true);
+check('https is not', serviceIsLocal('https://localhost:4480', 4480), false);
+check('another port is not', serviceIsLocal('http://localhost:8080', 4480), false);
+check('another machine is not', serviceIsLocal('http://192.168.1.20:4480', 4480), false);
+check('a failed request is read', originFailure(
+  'ERR  error="Unable to reach the origin service. The service may be down or it may not be responding to traffic from cloudflared: dial tcp [::1]:4480: connect: connection refused" cfRay=8f1-AMS event=1 ingressRule=0 originService=http://localhost:4480'),
+  { service: 'http://localhost:4480' });
+check('other errors are not', originFailure('ERR failed to connect to the edge'), null);
 check('other line', isConnectedLine('INF Starting metrics server'), false);
 
 check('host name kept', normalizeHostname('remote.example.org'), 'remote.example.org');
@@ -92,6 +113,13 @@ if (process.env.FAKE_CRASH_ONCE && !fs.existsSync(out + '.crashed')) {
   process.exit(1);
 }
 if (named) process.stderr.write('INF Registered tunnel connection connIndex=0\\n');
+if (named && process.env.FAKE_SERVICE) {
+  const cfg = JSON.stringify({ ingress: [{ hostname: 'remote.example.org', service: process.env.FAKE_SERVICE },
+                                         { service: 'http_status:404' }] });
+  process.stderr.write('INF Updated to new configuration config=' + JSON.stringify(cfg) + ' version=1\\n');
+}
+if (named && process.env.FAKE_ORIGIN_ERR) setTimeout(() => process.stderr.write(
+  'ERR  error="Unable to reach the origin service. The service may be down: dial tcp 127.0.0.1:1: connect: connection refused" cfRay=abc-AMS event=1 ingressRule=0 originService=' + process.env.FAKE_ORIGIN_ERR + '\\n'), 300);
 else process.stderr.write('INF |  https://fake-quick-words.trycloudflare.com  |\\n');
 setInterval(() => {}, 1000);
 `;
@@ -182,6 +210,32 @@ async function managerTests() {
   check('token not on the command line', runs().at(-1).argv.join(' ').includes(token), false);
   await until(() => patches.at(-1) === 'remote.example.org');
   check('server told the named host', patches.at(-1), 'remote.example.org');
+  check('no warning without a route line', t.snapshot().warning, null);
+  await t.stop();
+
+  // the dashboard routes the host name to the wrong place
+  process.env.FAKE_SERVICE = 'https://localhost:4480';
+  await t.start();
+  await until(() => t.snapshot().warning !== null);
+  check('a wrong route is reported', t.snapshot().warning,
+    { code: 'wrongService', service: 'https://localhost:4480', host: 'remote.example.org',
+      expected: `http://127.0.0.1:${port}` });
+  await t.stop();
+  check('stopping clears the warning', t.snapshot().warning, null);
+
+  // the route is right, yet a request does not get through
+  process.env.FAKE_SERVICE = `http://localhost:${port}`;
+  process.env.FAKE_ORIGIN_ERR = `http://localhost:${port}`;
+  await t.start();
+  await until(() => t.snapshot().warning !== null);
+  check('a failed request is reported', t.snapshot().warning?.code, 'originUnreachable');
+  delete process.env.FAKE_ORIGIN_ERR;
+  await t.stop();
+  await t.start();
+  await until(() => t.snapshot().status === 'online');
+  await new Promise((r) => setTimeout(r, 500));
+  check('a right route warns of nothing', t.snapshot().warning, null);
+  delete process.env.FAKE_SERVICE;
 
   // a new manager (the app restarted) picks the config back up
   await t.shutdown();

@@ -48,6 +48,9 @@
         <span>{{ statusText }}</span>
       </div>
       <code v-if="snap.status === 'online' && snap.url" class="remote-url">{{ snap.url }}</code>
+      <p v-if="snap.status === 'online' && warningText" class="settings-help settings-help--warn" role="alert">
+        {{ warningText }}
+      </p>
       <p v-if="snap.status === 'online' && snap.serverSynced === false && !syncedByUs" class="settings-help settings-help--warn">
         {{ t('tunnel.notSynced') }}
       </p>
@@ -111,6 +114,9 @@ interface TunnelSnapshot {
   detail?: string;
   progress: number | null;
   serverSynced: boolean | null;
+  // Online, yet a phone would get a 502: what cloudflared showed about why.
+  warning?: { code: 'noRoute' | 'wrongService' | 'originUnreachable'; service: string | null;
+             host: string; expected: string } | null;
   version: string | null;
   config: { enabled: boolean; mode: 'quick' | 'named'; hostname: string; hasToken: boolean; canStoreToken: boolean };
 }
@@ -162,6 +168,11 @@ const reasonText = computed(() => {
   const r = snap.value?.error;
   if (!r) return '';
   return REASONS.includes(r) ? t(`tunnel.reason.${r}`) : r;
+});
+const warningText = computed(() => {
+  const w = snap.value?.warning;
+  if (!w) return '';
+  return t(`tunnel.warning.${w.code}`, { host: w.host, service: w.service ?? '?', expected: w.expected });
 });
 const statusText = computed(() => {
   const s = snap.value;

@@ -92,6 +92,41 @@ function isConnectedLine(text) {
   return /Registered tunnel connection/i.test(String(text || ''));
 }
 
+// A named tunnel's routes come from the Cloudflare dashboard, not from us, and
+// cloudflared logs them when it gets them:
+//   INF Updated to new configuration config="{\"ingress\":[{\"hostname\":\"a.example.org\",\"service\":\"http://localhost:4480\"},…]}" version=3
+// The service routed for `hostname`; null when no route names it; undefined
+// when the line is not that one.
+function ingressServiceFor(line, hostname) {
+  const m = /Updated to new configuration config="((?:[^"\\]|\\.)*)"/.exec(String(line || ''));
+  if (!m) return undefined;
+  let cfg;
+  try { cfg = JSON.parse(JSON.parse(`"${m[1]}"`)); } catch { return undefined; }
+  const host = String(hostname || '').toLowerCase();
+  for (const rule of Array.isArray(cfg?.ingress) ? cfg.ingress : []) {
+    const h = typeof rule?.hostname === 'string' ? rule.hostname.toLowerCase() : '';
+    if (!h) continue;
+    if (h === host || (h.startsWith('*.') && host.endsWith(h.slice(1)))) return String(rule.service ?? '');
+  }
+  return null;
+}
+
+// Whether a route's service is this computer's audio server. Plain HTTP only:
+// an https:// service makes cloudflared speak TLS to a server that does not.
+function serviceIsLocal(service, port) {
+  const m = /^http:\/\/(localhost|127\.0\.0\.1|\[::1\]):(\d+)\/?$/i.exec(String(service || '').trim());
+  return !!m && Number(m[2]) === Number(port);
+}
+
+// A request cloudflared could not pass on, which Cloudflare answers with 502:
+//   ERR error="Unable to reach the origin service. …: dial tcp [::1]:4480: connect: connection refused" … originService=http://localhost:4480
+function originFailure(line) {
+  const s = String(line || '');
+  if (!/Unable to reach the origin service/i.test(s)) return null;
+  const m = /originService=(\S+)/.exec(s);
+  return { service: m ? m[1] : null };
+}
+
 // A host name typed by the operator: scheme, path and port dropped, lower
 // case. '' unless it is a plausible DNS name (never an IP: a tunnel has a name).
 function normalizeHostname(input) {
@@ -199,7 +234,9 @@ class TunnelManager extends EventEmitter {
     this.retryTimer = null;
     this.blockerId = null;
     this.lines = [];
-    this.state = { status: 'off', url: null, host: null, error: null, progress: null, serverSynced: false };
+    this.state = { status: 'off', url: null, host: null, error: null, progress: null, serverSynced: false,
+                   warning: null };
+    this.warningTimer = null;
   }
 
   // ---- config ---------------------------------------------------------
@@ -285,6 +322,7 @@ class TunnelManager extends EventEmitter {
     this.config.enabled = false;
     this._writeConfig();
     await this._halt({ clearServer: true });
+    this._setWarning(null);
     this._set({ status: 'off', url: null, host: null, error: null, progress: null });
     return this.snapshot();
   }
@@ -392,9 +430,14 @@ class TunnelManager extends EventEmitter {
       }
     }, 45000);
 
+    this._setWarning(null);
     const onText = (buf) => {
       const text = buf.toString();
-      for (const line of text.split(/\r?\n/)) if (line.trim()) this.lines.push(line.trim());
+      for (const line of text.split(/\r?\n/)) {
+        if (!line.trim()) continue;
+        this.lines.push(line.trim());
+        if (named) this._watchRoute(line, port);
+      }
       if (this.lines.length > 40) this.lines.splice(0, this.lines.length - 40);
       if (!named && !this.state.url) {
         const url = parseQuickTunnelUrl(text);
@@ -418,6 +461,36 @@ class TunnelManager extends EventEmitter {
       if (!named) void this._syncServer('');
       this._scheduleRetry(this._diagnose());
     });
+  }
+
+  // Running, but would a phone get through? Says why not when cloudflared
+  // shows it: the dashboard routes the host name somewhere else (or nowhere),
+  // or a request just failed to reach the audio server (a 502 on the phone).
+  _watchRoute(line, port) {
+    const expected = `http://127.0.0.1:${port}`;
+    const host = this.config.hostname;
+    const service = ingressServiceFor(line, host);
+    if (service !== undefined) {
+      this._setWarning(service !== null && serviceIsLocal(service, port) ? null
+        : { code: service === null ? 'noRoute' : 'wrongService', service, host, expected });
+      return;
+    }
+    const failed = originFailure(line);
+    if (!failed) return;
+    // A wrong route already says why; this one is for a route that looks right.
+    const code = this.state.warning?.code;
+    if (code === 'noRoute' || code === 'wrongService') return;
+    this._setWarning({ code: 'originUnreachable', service: failed.service, host, expected });
+    // Passing: the audio server may only have been restarting. Clear it once
+    // two minutes go by without another.
+    this.warningTimer = setTimeout(() => { this.warningTimer = null; this._setWarning(null); }, 120_000);
+    this.warningTimer.unref?.();
+  }
+
+  _setWarning(warning) {
+    if (this.warningTimer) { clearTimeout(this.warningTimer); this.warningTimer = null; }
+    if (JSON.stringify(warning) === JSON.stringify(this.state.warning)) return;
+    this._set({ warning });
   }
 
   // A one-word reason the UI can translate, from what cloudflared said.
@@ -531,6 +604,9 @@ module.exports = {
   assetFor,
   parseQuickTunnelUrl,
   isConnectedLine,
+  ingressServiceFor,
+  serviceIsLocal,
+  originFailure,
   normalizeHostname,
   hostOf,
   backoffMs,
