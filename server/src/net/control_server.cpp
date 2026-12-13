@@ -522,9 +522,11 @@ crow::response serve_web_ui(const std::string& web_root, const crow::request& re
 
     crow::response res{200, std::move(body)};
     res.add_header("Content-Type", type != kTypes.end() ? type->second : "application/octet-stream");
-    res.add_header("Cache-Control", path.rfind("/_nuxt/", 0) == 0
-                                        ? "public, max-age=31536000, immutable"
-                                        : "no-cache");
+    // Hashed bundles never change under their name. /_nuxt/builds/ is the
+    // exception: latest.json keeps its name across builds and is how the app
+    // finds out it is outdated, so a cached copy would say so for a year.
+    const bool hashed = path.rfind("/_nuxt/", 0) == 0 && path.rfind("/_nuxt/builds/", 0) != 0;
+    res.add_header("Cache-Control", hashed ? "public, max-age=31536000, immutable" : "no-cache");
     res.add_header("X-Content-Type-Options", "nosniff");
     res.add_header("Referrer-Policy", "no-referrer");
     // The controller must not be framed by another site (clickjacking a GO).

@@ -307,14 +307,26 @@ const pickerIntent        = ref<'new' | 'open'>('open');
 // shows the real number rather than a constant nobody remembers to bump.
 const appVersion = ref<string>(buildVersion);
 let stopProjectSub: (() => void) | null = null;
+let rejoinTimer: ReturnType<typeof setInterval> | null = null;
+const REJOIN_POLL_MS = 10_000;
 onMounted(async () => {
   if (inBrowser) {
     mode.value = 'remote';
     stage.value = 'project';
+    // One rejoin at a time. A request that arrives while one is in flight is
+    // not dropped: that one may have asked just before the show opened, so ask
+    // once more when it is done.
+    let rejoining = false;
+    let rejoinAgain = false;
     const rejoin = async () => {
-      if (connecting.value) return;
-      connecting.value = true;
-      try { await tryRejoinExistingProject(); } finally { connecting.value = false; }
+      if (rejoining) { rejoinAgain = true; return; }
+      rejoining = true;
+      try {
+        do {
+          rejoinAgain = false;
+          if (await tryRejoinExistingProject()) return;
+        } while (rejoinAgain);
+      } finally { rejoining = false; }
     };
     watch(() => server.connected, (up) => { if (up) void rejoin(); }, { immediate: true });
     // A phone usually connects before the show computer has a show open. The
@@ -323,6 +335,12 @@ onMounted(async () => {
     stopProjectSub = server.onDocPatch((patch: any) => {
       if (patch?.op === 'project_changed') void rejoin();
     });
+    // And ask now and then as well. The broadcast is missed while the socket
+    // is down (a phone that slept, Wi-Fi that dropped), and a phone must not
+    // sit here for good with a show open on the computer.
+    rejoinTimer = setInterval(() => {
+      if (!document.hidden) void rejoin();
+    }, REJOIN_POLL_MS);
     return;
   }
 
@@ -459,6 +477,7 @@ watch(pendingFileOpen, (p) => {
 onUnmounted(() => {
   if (stopDiscoverySub) { try { stopDiscoverySub(); } catch {} stopDiscoverySub = null; }
   if (stopProjectSub) { stopProjectSub(); stopProjectSub = null; }
+  if (rejoinTimer) { clearInterval(rejoinTimer); rejoinTimer = null; }
 });
 
 // Get theme from app state (works even when no project is open)
