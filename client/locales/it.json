@@ -1177,7 +1177,8 @@
       "grHint": "Quanto il limiter sta riducendo l’uscita in questo momento",
       "ceiling": "Ceiling",
       "settingsHint": "Attiva o disattiva il limiter in Impostazioni › Audio e metering. Il ceiling dipende dal target di uscita."
-    }
+    },
+    "phoneFineHint": "Tap for fine steps"
   },
   "migration": {
     "title": "Questo progetto è stato creato con una versione precedente di LivePlay ed è stato aggiornato.",

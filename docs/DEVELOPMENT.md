@@ -62,6 +62,7 @@ The `debug` preset writes to `server/build-debug`. The root `server:configure` c
 | Playable formats agree (server, renderer, Electron dialog) | `node client/tests/audio-formats-tests.js` |
 | Which keys reach the transport from a focused control | `node client/tests/hotkey-guard-tests.js` |
 | Phone remote in the browser (server address, device name, Show Mode follow, hand-over code) | `node client/tests/phone-remote-tests.mjs` |
+| Phone mixer fader (law, relative drag, scroll vs. drag) | `node client/tests/phone-mixer-tests.mjs` |
 | Phone-remote tunnel (cloudflared output, host names, pinned checksums, start/stop/restart against a stand-in) | `node client/tests/tunnel-tests.js` |
 | Pin a new cloudflared release (downloads every platform's binary and writes its SHA-256) | `node client/scripts/update-cloudflared.js [version]` |
 | Server unit suites | Configure with `-DLIVEPLAY_BUILD_TESTS=ON`, build, then run CTest |

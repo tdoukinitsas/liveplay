@@ -1177,7 +1177,8 @@
       "grHint": "Sa po e ul limiter-i daljen në këtë çast",
       "ceiling": "Tavani",
       "settingsHint": "Aktivizojeni ose çaktivizojeni limiter-in te Cilësimet › Audio dhe matësit. Tavani vjen nga objektivi i daljes."
-    }
+    },
+    "phoneFineHint": "Tap for fine steps"
   },
   "migration": {
     "title": "Ky projekt u krijua në një version më të vjetër të LivePlay dhe është përditësuar.",

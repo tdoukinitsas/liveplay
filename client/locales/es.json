@@ -1177,7 +1177,8 @@
       "grHint": "Cuánto está reduciendo el limitador la salida en este momento",
       "ceiling": "Techo",
       "settingsHint": "Active o desactive el limitador en Configuración › Audio y medición. El techo lo define el destino de salida."
-    }
+    },
+    "phoneFineHint": "Tap for fine steps"
   },
   "migration": {
     "title": "Este proyecto se creó con una versión anterior de LivePlay y se ha actualizado.",

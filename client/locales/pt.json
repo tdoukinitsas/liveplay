@@ -1177,7 +1177,8 @@
       "grHint": "Quanto o limitador está a reduzir a saída neste momento",
       "ceiling": "Teto",
       "settingsHint": "Ligue ou desligue o limitador em Definições › Áudio e medição. O teto vem do destino de saída."
-    }
+    },
+    "phoneFineHint": "Tap for fine steps"
   },
   "migration": {
     "title": "Este projeto foi criado numa versão anterior do LivePlay e foi atualizado.",

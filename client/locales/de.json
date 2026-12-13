@@ -1232,7 +1232,8 @@
       "grHint": "Wie stark der Limiter den Ausgang gerade absenkt",
       "ceiling": "Grenze",
       "settingsHint": "Den Limiter schalten Sie unter Einstellungen › Audio & Pegel ein oder aus. Die Grenze ergibt sich aus dem Ausgabeziel."
-    }
+    },
+    "phoneFineHint": "Tippen für feine Schritte"
   },
   "migration": {
     "title": "Dieses Projekt wurde mit einer früheren Version von LivePlay erstellt und aktualisiert.",

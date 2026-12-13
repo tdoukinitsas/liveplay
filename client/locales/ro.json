@@ -1177,7 +1177,8 @@
       "grHint": "Cât reduce limitatorul ieșirea în acest moment",
       "ceiling": "Plafon",
       "settingsHint": "Activați sau dezactivați limitatorul în Setări › Audio și indicatoare. Plafonul provine din ținta de ieșire."
-    }
+    },
+    "phoneFineHint": "Tap for fine steps"
   },
   "migration": {
     "title": "Acest proiect a fost creat într-o versiune mai veche de LivePlay și a fost actualizat.",

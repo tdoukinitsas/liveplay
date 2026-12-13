@@ -1177,7 +1177,8 @@
       "grHint": "限幅器当前对输出的衰减量",
       "ceiling": "上限",
       "settingsHint": "在“设置 › 音频与电平表”中开启或关闭限幅器。上限由输出目标决定。"
-    }
+    },
+    "phoneFineHint": "Tap for fine steps"
   },
   "migration": {
     "title": "此项目由较早版本的 LivePlay 创建，现已更新。",

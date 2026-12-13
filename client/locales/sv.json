@@ -1177,7 +1177,8 @@
       "grHint": "Hur mycket limitern sänker utgången just nu",
       "ceiling": "Tak",
       "settingsHint": "Slå på eller av limitern under Inställningar › Ljud och mätning. Taket kommer från utgångsmålet."
-    }
+    },
+    "phoneFineHint": "Tap for fine steps"
   },
   "migration": {
     "title": "Projektet skapades i en tidigare version av LivePlay och har uppdaterats.",

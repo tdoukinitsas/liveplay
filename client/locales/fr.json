@@ -1177,7 +1177,8 @@
       "grHint": "De combien le limiteur réduit la sortie en ce moment",
       "ceiling": "Plafond",
       "settingsHint": "Activez ou désactivez le limiteur dans Paramètres › Audio et mesure. Le plafond découle de la cible de sortie."
-    }
+    },
+    "phoneFineHint": "Tap for fine steps"
   },
   "migration": {
     "title": "Ce projet a été créé avec une version antérieure de LivePlay et a été mis à jour.",
