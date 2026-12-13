@@ -276,6 +276,28 @@ bool is_same_origin(std::string_view origin, std::string_view host_header) {
     return strip_default(o) == strip_default(h);
 }
 
+std::optional<std::string> decode_url_path(std::string_view path) {
+    const auto hex = [](char c) -> int {
+        if (c >= '0' && c <= '9') return c - '0';
+        if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+        if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+        return -1;
+    };
+    std::string out;
+    out.reserve(path.size());
+    for (std::size_t i = 0; i < path.size(); ++i) {
+        if (path[i] != '%') { out.push_back(path[i]); continue; }
+        if (i + 2 >= path.size()) return std::nullopt;
+        const int hi = hex(path[i + 1]), lo = hex(path[i + 2]);
+        if (hi < 0 || lo < 0) return std::nullopt;
+        const char c = static_cast<char>(hi * 16 + lo);
+        if (c == '/' || c == '\\' || c == '%' || c == '\0') return std::nullopt;
+        out.push_back(c);
+        i += 2;
+    }
+    return out;
+}
+
 // ---------------------------------------------------------------------------
 // RemoteAccess
 // ---------------------------------------------------------------------------

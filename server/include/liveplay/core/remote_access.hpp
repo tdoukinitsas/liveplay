@@ -139,6 +139,12 @@ std::vector<std::string> machine_names();
 // the Host header)? Used so a pinned corsOrigin does not lock out phones.
 bool is_same_origin(std::string_view origin, std::string_view host_header);
 
+// A URL path with its %XX escapes decoded, for the web UI's file server. A
+// proxy on the way (Cloudflare, for one) may send the `@` in a file name as
+// %40. Refuses (nullopt) a malformed escape and an escaped '/', '\', '%' or
+// NUL: those spell a different path than the one shown, never a file name.
+std::optional<std::string> decode_url_path(std::string_view path);
+
 // ---------------------------------------------------------------------------
 // The store
 // ---------------------------------------------------------------------------

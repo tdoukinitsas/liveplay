@@ -321,6 +321,22 @@ static void test_client_key_and_origins() {
     check("different host is not same origin", !is_same_origin("http://evil.example", "192.168.1.10:4480"));
 }
 
+static void test_decode_url_path() {
+    std::puts("-- web UI paths");
+    check("a plain path is unchanged", decode_url_path("/_nuxt/entry.BZo2wH9k.css") == "/_nuxt/entry.BZo2wH9k.css");
+    check("a raw @ is unchanged", decode_url_path("/assets/a@web.svg") == "/assets/a@web.svg");
+    check("%40 is @", decode_url_path("/assets/a%40web.svg") == "/assets/a@web.svg");
+    check("lower-case escapes", decode_url_path("/a%2db%2Ec") == "/a-b.c");
+    check("an escaped slash is refused", !decode_url_path("/assets%2f..%2fsecret"));
+    check("an escaped backslash is refused", !decode_url_path("/a%5Cb"));
+    check("an escaped percent is refused", !decode_url_path("/a%25b"));
+    check("an escaped NUL is refused", !decode_url_path("/a%00.svg"));
+    check("a cut-off escape is refused", !decode_url_path("/a%4"));
+    check("a trailing % is refused", !decode_url_path("/a%"));
+    check("a non-hex escape is refused", !decode_url_path("/a%zz"));
+    check("escaped dots stay dots (caller refuses ..)", decode_url_path("/%2e%2e/x") == "/../x");
+}
+
 int main() {
     if (sodium_init() < 0) { std::puts("FAIL  sodium_init"); return 1; }
     test_off_by_default();
@@ -332,6 +348,7 @@ int main() {
     test_persistence();
     test_hosts();
     test_client_key_and_origins();
+    test_decode_url_path();
     std::printf("\n%s (%d failure%s)\n", failures ? "FAILED" : "OK", failures, failures == 1 ? "" : "s");
     return failures ? 1 : 0;
 }
