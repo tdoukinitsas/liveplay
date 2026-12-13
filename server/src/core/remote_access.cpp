@@ -1,10 +1,7 @@
 // remote_access.cpp — see the header for the model.
 #include "liveplay/core/remote_access.hpp"
 
-#include <sodium.h>
-
 #include <algorithm>
-#include <array>
 #include <cctype>
 #include <fstream>
 #include <system_error>
@@ -23,12 +20,6 @@ using json   = nlohmann::json;
 
 namespace {
 
-void ensure_sodium() {
-    // Idempotent and thread-safe after the first call; returns 1 when done.
-    static const int once = sodium_init();
-    (void)once;
-}
-
 std::string lower(std::string_view s) {
     std::string out{s};
     std::transform(out.begin(), out.end(), out.begin(),
@@ -41,51 +32,6 @@ std::string trim(std::string_view s) {
     if (b == std::string_view::npos) return {};
     const auto e = s.find_last_not_of(" \t");
     return std::string{s.substr(b, e - b + 1)};
-}
-
-std::string to_base64(const unsigned char* data, std::size_t len) {
-    std::string out(sodium_base64_encoded_len(len, sodium_base64_VARIANT_URLSAFE_NO_PADDING), '\0');
-    sodium_bin2base64(out.data(), out.size(), data, len, sodium_base64_VARIANT_URLSAFE_NO_PADDING);
-    out.resize(std::char_traits<char>::length(out.c_str()));
-    return out;
-}
-
-std::string hash_secret(std::string_view secret) {
-    std::array<unsigned char, crypto_generichash_BYTES> h{};
-    crypto_generichash(h.data(), h.size(),
-                       reinterpret_cast<const unsigned char*>(secret.data()), secret.size(),
-                       nullptr, 0);
-    return to_base64(h.data(), h.size());
-}
-
-bool equal_ct(std::string_view a, std::string_view b) {
-    // Lengths of a hash or a PIN are not secret (the PIN length is shown to
-    // the phone so it can lay out its input); the contents are.
-    if (a.size() != b.size()) return false;
-    return sodium_memcmp(a.data(), b.data(), a.size()) == 0;
-}
-
-std::string random_hex(std::size_t bytes) {
-    std::vector<unsigned char> buf(bytes);
-    randombytes_buf(buf.data(), buf.size());
-    static const char* kHex = "0123456789abcdef";
-    std::string out;
-    out.reserve(bytes * 2);
-    for (unsigned char c : buf) { out.push_back(kHex[c >> 4]); out.push_back(kHex[c & 15]); }
-    return out;
-}
-
-// A device name is display text from a phone. Bounded and stripped of
-// control characters; never empty.
-std::string clean_device_name(std::string_view raw) {
-    std::string out;
-    for (unsigned char c : raw) {
-        if (c < 0x20 || c == 0x7f) continue;
-        out.push_back(static_cast<char>(c));
-        if (out.size() >= 64) break;
-    }
-    out = trim(out);
-    return out.empty() ? std::string{"Phone"} : out;
 }
 
 bool is_ipv4(std::string_view s) {
@@ -115,59 +61,6 @@ bool is_ipv6(std::string_view s) {
 }
 
 } // namespace
-
-// ---------------------------------------------------------------------------
-// PinThrottle
-// ---------------------------------------------------------------------------
-int PinThrottle::retry_after(const std::string& key, TimePoint now) const {
-    using namespace std::chrono;
-    TimePoint until = paused_until_;
-    if (const auto it = entries_.find(key); it != entries_.end())
-        until = std::max(until, it->second.blocked_until);
-    if (now >= until) return 0;
-    return static_cast<int>(duration_cast<seconds>(until - now).count()) + 1;
-}
-
-int PinThrottle::global_pause_remaining(TimePoint now) const {
-    using namespace std::chrono;
-    if (now >= paused_until_) return 0;
-    return static_cast<int>(duration_cast<seconds>(paused_until_ - now).count()) + 1;
-}
-
-void PinThrottle::note_failure(const std::string& key, TimePoint now) {
-    // Global budget: failures from any address inside the window.
-    recent_.push_back(now);
-    const auto horizon = now - limits_.global_window;
-    recent_.erase(std::remove_if(recent_.begin(), recent_.end(),
-                                 [&](TimePoint t) { return t < horizon; }),
-                  recent_.end());
-    if (static_cast<int>(recent_.size()) >= limits_.global_failures) {
-        paused_until_ = now + limits_.global_pause;
-        recent_.clear();
-    }
-
-    // Bound the table. Reaching the bound clears it rather than evicting an
-    // entry an attacker chose; the global budget still holds meanwhile.
-    if (entries_.size() >= limits_.max_tracked && !entries_.count(key)) entries_.clear();
-
-    auto& e = entries_[key];
-    if (++e.failures >= limits_.failures_before_block) {
-        auto block = limits_.first_block;
-        for (int i = 0; i < e.blocks && block < limits_.max_block; ++i) block *= 2;
-        block = std::min(block, limits_.max_block);
-        e.blocked_until = now + block;
-        e.failures = 0;
-        ++e.blocks;
-    }
-}
-
-void PinThrottle::note_success(const std::string& key) { entries_.erase(key); }
-
-void PinThrottle::clear() {
-    entries_.clear();
-    recent_.clear();
-    paused_until_ = {};
-}
 
 // ---------------------------------------------------------------------------
 // Request helpers
@@ -219,14 +112,9 @@ bool host_allowed(std::string_view host_header,
     return false;
 }
 
-std::string client_key(std::string_view peer_ip, std::string_view xff, bool trust_proxy) {
-    if (trust_proxy && is_loopback_ip(peer_ip) && !trim(xff).empty()) {
-        const std::string all{xff};
-        const auto comma = all.rfind(',');
-        const std::string last = trim(comma == std::string::npos ? std::string_view{all}
-                                                                 : std::string_view{all}.substr(comma + 1));
-        if (!last.empty()) return lower(last);
-    }
+std::string throttle_key(std::string_view peer_ip, std::string_view cf_connecting_ip) {
+    const std::string cf = lower(trim(cf_connecting_ip));
+    if (is_loopback_ip(peer_ip) && !cf.empty() && cf.size() <= 64) return "cf:" + cf;
     return lower(peer_ip);
 }
 
@@ -308,20 +196,6 @@ std::optional<std::string> decode_url_path(std::string_view path) {
 // ---------------------------------------------------------------------------
 // RemoteAccess
 // ---------------------------------------------------------------------------
-bool RemoteAccess::valid_pin(const std::string& pin) {
-    if (pin.size() < kPinMinLength || pin.size() > kPinMaxLength) return false;
-    return std::all_of(pin.begin(), pin.end(),
-                       [](unsigned char c) { return c >= '0' && c <= '9'; });
-}
-
-std::string RemoteAccess::make_pin(std::size_t length) {
-    ensure_sodium();
-    std::string out;
-    for (std::size_t i = 0; i < length; ++i)
-        out.push_back(static_cast<char>('0' + randombytes_uniform(10)));
-    return out;
-}
-
 void RemoteAccess::set_path(fs::path p) {
     std::lock_guard lock{mutex_};
     path_ = std::move(p);
@@ -340,10 +214,7 @@ bool RemoteAccess::load() {
         // Keep the evidence, start closed.
         fs::rename(path_, fs::path{path_.string() + ".corrupt"}, ec);
         enabled_ = false;
-        pin_.clear();
-        devices_.clear();
         allowed_hosts_.clear();
-        trust_proxy_ = false;
         tunnel_host_.clear();
         return false;
     }
@@ -351,43 +222,22 @@ bool RemoteAccess::load() {
 
 void RemoteAccess::from_json_locked(const json& j) {
     if (!j.is_object()) throw std::runtime_error("not an object");
-    enabled_     = j.value("enabled", false);
-    pin_         = j.value("pin", std::string{});
-    if (!pin_.empty() && !valid_pin(pin_)) pin_.clear();
-    if (enabled_ && pin_.empty()) enabled_ = false;   // never on without a PIN
-    trust_proxy_ = j.value("trustProxy", false);
+    // A file from before carries "pin", "trustProxy" and "devices" as well.
+    // They are not read: there is no PIN to pair with any more, and the
+    // device tokens it minted are worth nothing.
+    const auto on = j.find("enabled");
+    enabled_ = on != j.end() && on->is_boolean() && on->get<bool>();
     allowed_hosts_.clear();
     if (const auto it = j.find("allowedHosts"); it != j.end() && it->is_array())
         for (const auto& h : *it) if (h.is_string()) allowed_hosts_.push_back(h.get<std::string>());
-    tunnel_host_ = host_without_port(j.value("tunnelHost", std::string{}));
-    devices_.clear();
-    if (const auto it = j.find("devices"); it != j.end() && it->is_array()) {
-        for (const auto& d : *it) {
-            if (!d.is_object()) continue;
-            Record r;
-            r.device.id           = d.value("id", std::string{});
-            r.device.name         = d.value("name", std::string{});
-            r.device.created_at   = d.value("createdAt", std::int64_t{0});
-            r.device.last_used_at = d.value("lastUsedAt", std::int64_t{0});
-            r.device.away         = d.value("away", false);
-            r.hash                = d.value("hash", std::string{});
-            r.saved_use           = r.device.last_used_at;
-            if (!r.device.id.empty() && !r.hash.empty()) devices_.push_back(std::move(r));
-        }
-    }
+    const auto th = j.find("tunnelHost");
+    tunnel_host_ = th != j.end() && th->is_string() ? host_without_port(th->get<std::string>())
+                                                    : std::string{};
 }
 
 json RemoteAccess::to_json_locked() const {
-    json devs = json::array();
-    for (const auto& r : devices_) {
-        devs.push_back({{"id", r.device.id}, {"name", r.device.name},
-                        {"createdAt", r.device.created_at},
-                        {"lastUsedAt", r.device.last_used_at}, {"away", r.device.away},
-                        {"hash", r.hash}});
-    }
-    return json{{"version", 1}, {"enabled", enabled_}, {"pin", pin_},
-                {"trustProxy", trust_proxy_}, {"allowedHosts", allowed_hosts_},
-                {"tunnelHost", tunnel_host_}, {"devices", devs}};
+    return json{{"version", 2}, {"enabled", enabled_}, {"allowedHosts", allowed_hosts_},
+                {"tunnelHost", tunnel_host_}};
 }
 
 json RemoteAccess::to_json() const {
@@ -426,40 +276,7 @@ bool RemoteAccess::enabled() const {
 
 RemoteAccess::Result RemoteAccess::set_enabled(bool on) {
     std::lock_guard lock{mutex_};
-    if (on && pin_.empty()) pin_ = make_pin();
     enabled_ = on;
-    if (!on) { throttle_.clear(); redeem_throttle_.clear(); handovers_.clear(); }
-    return save_locked() ? Result::Ok : Result::IoError;
-}
-
-std::string RemoteAccess::pin() const {
-    std::lock_guard lock{mutex_};
-    return pin_;
-}
-
-RemoteAccess::Result RemoteAccess::set_pin(const std::string& pin) {
-    if (!valid_pin(pin)) return Result::BadPin;
-    std::lock_guard lock{mutex_};
-    pin_ = pin;
-    throttle_.clear();   // a new secret: old guesses say nothing about it
-    return save_locked() ? Result::Ok : Result::IoError;
-}
-
-RemoteAccess::Result RemoteAccess::rotate_pin() {
-    std::lock_guard lock{mutex_};
-    pin_ = make_pin(std::max(pin_.size(), kPinDefaultLength));
-    throttle_.clear();
-    return save_locked() ? Result::Ok : Result::IoError;
-}
-
-bool RemoteAccess::trust_proxy() const {
-    std::lock_guard lock{mutex_};
-    return trust_proxy_;
-}
-
-RemoteAccess::Result RemoteAccess::set_trust_proxy(bool on) {
-    std::lock_guard lock{mutex_};
-    trust_proxy_ = on;
     return save_locked() ? Result::Ok : Result::IoError;
 }
 
@@ -489,9 +306,8 @@ std::string RemoteAccess::tunnel_host() const {
 RemoteAccess::Result RemoteAccess::set_tunnel_host(const std::string& host) {
     const std::string c = host_without_port(host);
     if (!trim(host).empty() && (c.empty() || c.size() > 253 || is_ip_literal(c)))
-        return Result::BadPin;   // "invalid value": a tunnel always has a name
+        return Result::BadValue;
     std::lock_guard lock{mutex_};
-    if (c != tunnel_host_) handovers_.clear();   // they point at the old address
     tunnel_host_ = c;
     return save_locked() ? Result::Ok : Result::IoError;
 }
@@ -501,178 +317,6 @@ std::vector<std::string> RemoteAccess::answer_hosts() const {
     std::vector<std::string> out = allowed_hosts_;
     if (!tunnel_host_.empty()) out.push_back(tunnel_host_);
     return out;
-}
-
-std::optional<RemoteAccess::Handover> RemoteAccess::issue_handover(const std::string& name_hint,
-                                                                   TimePoint now) {
-    ensure_sodium();
-    std::lock_guard lock{mutex_};
-    if (!enabled_) return std::nullopt;
-    handovers_.erase(std::remove_if(handovers_.begin(), handovers_.end(),
-                                    [&](const PendingHandover& h) { return h.expires <= now; }),
-                     handovers_.end());
-    // Bounded: the oldest outstanding code goes first.
-    if (handovers_.size() >= kMaxHandovers) handovers_.erase(handovers_.begin());
-
-    std::array<unsigned char, 32> secret{};
-    randombytes_buf(secret.data(), secret.size());
-    const std::string code = std::string{kHandoverPrefix} + to_base64(secret.data(), secret.size());
-    handovers_.push_back({hash_secret(code), now + std::chrono::seconds{kHandoverSeconds},
-                          name_hint.empty() ? std::string{} : clean_device_name(name_hint)});
-    return Handover{code, kHandoverSeconds};
-}
-
-RemoteAccess::PairResult RemoteAccess::redeem(const std::string& code, const std::string& device_name,
-                                              const std::string& key, TimePoint now,
-                                              std::int64_t now_unix) {
-    ensure_sodium();
-    std::lock_guard lock{mutex_};
-    PairResult r;
-    if (!enabled_) { r.status = PairStatus::Disabled; return r; }
-    if (const int wait = redeem_throttle_.retry_after(key, now); wait > 0) {
-        r.status = PairStatus::Locked;
-        r.retry_after = wait;
-        return r;
-    }
-    const std::string hash = hash_secret(code);
-    auto it = std::find_if(handovers_.begin(), handovers_.end(), [&](const PendingHandover& h) {
-        return h.expires > now && equal_ct(hash, h.hash);
-    });
-    if (code.rfind(kHandoverPrefix, 0) != 0 || it == handovers_.end()) {
-        redeem_throttle_.note_failure(key, now);
-        r.status = PairStatus::WrongPin;
-        r.retry_after = redeem_throttle_.retry_after(key, now);
-        return r;
-    }
-    const std::string hint = it->name_hint;
-    handovers_.erase(it);                       // once, whatever happens next
-    redeem_throttle_.note_success(key);
-    const std::string name = !trim(device_name).empty() ? device_name
-                           : !hint.empty()             ? hint
-                                                       : std::string{"Phone"};
-    return make_device_locked(name, now_unix, /*away=*/true);
-}
-
-RemoteAccess::PairResult RemoteAccess::make_device_locked(const std::string& name,
-                                                          std::int64_t now_unix, bool away) {
-    std::array<unsigned char, 32> secret{};
-    randombytes_buf(secret.data(), secret.size());
-    const std::string secret_b64 = to_base64(secret.data(), secret.size());
-
-    Record rec;
-    rec.device.id           = random_hex(8);
-    rec.device.name         = clean_device_name(name);
-    rec.device.created_at   = now_unix;
-    rec.device.last_used_at = now_unix;
-    rec.device.away         = away;
-    rec.saved_use           = now_unix;
-    rec.hash                = hash_secret(secret_b64);
-    devices_.push_back(rec);
-    // Bounded: the oldest unused pairing goes first.
-    if (devices_.size() > 64) {
-        auto oldest = std::min_element(devices_.begin(), devices_.end(),
-            [](const Record& a, const Record& b) { return a.device.last_used_at < b.device.last_used_at; });
-        devices_.erase(oldest);
-    }
-    save_locked();
-
-    PairResult r;
-    r.status = PairStatus::Ok;
-    r.device = rec.device;
-    r.token  = std::string{kDeviceTokenPrefix} + rec.device.id + "." + secret_b64;
-    return r;
-}
-
-RemoteAccess::PairResult RemoteAccess::pair(const std::string& pin, const std::string& device_name,
-                                            const std::string& key, TimePoint now,
-                                            std::int64_t now_unix) {
-    ensure_sodium();
-    std::lock_guard lock{mutex_};
-    PairResult r;
-    if (!enabled_ || pin_.empty()) { r.status = PairStatus::Disabled; return r; }
-    if (const int wait = throttle_.retry_after(key, now); wait > 0) {
-        r.status = PairStatus::Locked;
-        r.retry_after = wait;
-        return r;
-    }
-    if (!equal_ct(pin, pin_)) {
-        throttle_.note_failure(key, now);
-        r.status = PairStatus::WrongPin;
-        // If that failure started a block, say so now rather than on the next
-        // try, so the phone can show the wait next to "wrong PIN".
-        r.retry_after = throttle_.retry_after(key, now);
-        return r;
-    }
-    throttle_.note_success(key);
-    return make_device_locked(device_name, now_unix, /*away=*/false);
-}
-
-std::optional<RemoteAccess::Device> RemoteAccess::verify(std::string_view token,
-                                                         std::int64_t now_unix) {
-    ensure_sodium();
-    if (token.rfind(kDeviceTokenPrefix, 0) != 0) return std::nullopt;
-    token.remove_prefix(kDeviceTokenPrefix.size());
-    const auto dot = token.find('.');
-    if (dot == std::string_view::npos) return std::nullopt;
-    const std::string id{token.substr(0, dot)};
-    const std::string hash = hash_secret(token.substr(dot + 1));
-
-    std::lock_guard lock{mutex_};
-    if (!enabled_) return std::nullopt;
-    for (auto it = devices_.begin(); it != devices_.end(); ++it) {
-        if (it->device.id != id) continue;
-        if (!equal_ct(hash, it->hash)) return std::nullopt;
-        if (now_unix - it->device.last_used_at > kDeviceIdleSeconds) {
-            devices_.erase(it);
-            save_locked();
-            return std::nullopt;
-        }
-        it->device.last_used_at = now_unix;
-        if (now_unix - it->saved_use >= 3600) {
-            it->saved_use = now_unix;
-            save_locked();
-        }
-        return it->device;
-    }
-    return std::nullopt;
-}
-
-bool RemoteAccess::device_active(const std::string& id) const {
-    std::lock_guard lock{mutex_};
-    if (!enabled_) return false;
-    return std::any_of(devices_.begin(), devices_.end(),
-                       [&](const Record& r) { return r.device.id == id; });
-}
-
-std::vector<RemoteAccess::Device> RemoteAccess::devices() const {
-    std::lock_guard lock{mutex_};
-    std::vector<Device> out;
-    for (const auto& r : devices_) out.push_back(r.device);
-    return out;
-}
-
-bool RemoteAccess::revoke(const std::string& id) {
-    std::lock_guard lock{mutex_};
-    const auto before = devices_.size();
-    devices_.erase(std::remove_if(devices_.begin(), devices_.end(),
-                                  [&](const Record& r) { return r.device.id == id; }),
-                   devices_.end());
-    if (devices_.size() == before) return false;
-    save_locked();
-    return true;
-}
-
-std::size_t RemoteAccess::revoke_all() {
-    std::lock_guard lock{mutex_};
-    const auto n = devices_.size();
-    devices_.clear();
-    save_locked();
-    return n;
-}
-
-int RemoteAccess::pause_remaining(TimePoint now) const {
-    std::lock_guard lock{mutex_};
-    return throttle_.global_pause_remaining(now);
 }
 
 } // namespace liveplay::core

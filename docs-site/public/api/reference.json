@@ -416,191 +416,13 @@
       "request": null,
       "response": {
         "enabled": true,
-        "paired": true,
-        "pairingRequired": false,
-        "pinLength": 6,
         "viaTunnel": false,
+        "authRequired": true,
         "tunnelUrl": "https://remote.example.org"
       },
-      "notes": "Send the device token as Authorization: Bearer to learn whether it is still valid (paired). pairingRequired is true only while remote access is on, accounts are off, and the request carries a web Origin from another device without a valid device token. Never reveals the PIN. A request that came through the Cloudflare Tunnel (Cf-Connecting-Ip or Cf-Ray, or Host equal to the tunnel host) has viaTunnel true and pinLength 0: the PIN is not accepted there. tunnelUrl is present only while a tunnel host is set, and only for a paired device or this machine.",
+      "notes": "What the sign-in page asks before it holds a credential. There is no PIN and no pairing: on the venue network a browser gets in like any client (with accounts off, without signing in; with accounts on, by signing in). viaTunnel is true for a request that came through the Cloudflare Tunnel (Cf-Connecting-Ip or Cf-Ray, or Host equal to the tunnel host); authRequired says whether accounts are on, without which the tunnel serves nothing but this, the other public routes and the renderer's files. tunnelUrl is present only while remote access is on, accounts are on and a tunnel host is set, and only for a signed-in account (Authorization: Bearer) or this machine.",
       "errors": [],
-      "sourceLine": 2948
-    },
-    {
-      "methods": [
-        "POST"
-      ],
-      "path": "/api/remote/pair",
-      "title": "Pair a browser with the PIN",
-      "category": "Server and authentication",
-      "auth": "Public",
-      "apiToken": "Yes",
-      "fields": [
-        [
-          "pin",
-          "string",
-          "Yes",
-          "-",
-          "The PIN shown on the show computer (6–10 digits)."
-        ],
-        [
-          "deviceName",
-          "string",
-          "No",
-          "\"Phone\"",
-          "Shown in the list of paired devices; control characters removed, at most 64 characters."
-        ]
-      ],
-      "request": {
-        "pin": "482913",
-        "deviceName": "Safari on iPhone"
-      },
-      "response": {
-        "token": "lpd1_<id>.<secret>",
-        "device": {
-          "id": "d3f1c2",
-          "name": "Safari on iPhone"
-        }
-      },
-      "notes": "The token is returned once and stored only as a hash; present it as Authorization: Bearer (and access_token on /ws). Wrong PINs are throttled per address (5 failures, then 60 s, doubling to 15 min) and across all addresses (20 failures in 10 min pause pairing for 10 min). Behind a proxy on this machine, trustProxy keys the throttle on X-Forwarded-For. Broadcasts remote_changed on success.",
-      "errors": [
-        [
-          "403",
-          "remote access is off"
-        ],
-        [
-          "403",
-          "the PIN only works on the venue network: pair there first, or scan a one-time code on the show computer (through the tunnel)"
-        ],
-        [
-          "409",
-          "this server uses accounts: sign in instead"
-        ],
-        [
-          "400",
-          "expected JSON"
-        ],
-        [
-          "400",
-          "expected {\"pin\": \"…\"}"
-        ],
-        [
-          "400",
-          "too long"
-        ],
-        [
-          "401",
-          "wrong PIN (body carries retryAfter when this failure started a block)"
-        ],
-        [
-          "429",
-          "too many wrong PINs (Retry-After and retryAfter in seconds)"
-        ]
-      ],
-      "sourceLine": 2977
-    },
-    {
-      "methods": [
-        "POST"
-      ],
-      "path": "/api/remote/handover",
-      "title": "Get a one-time code onto the tunnel address",
-      "category": "Server and authentication",
-      "auth": "User",
-      "apiToken": "No",
-      "fields": [],
-      "request": {},
-      "response": {
-        "code": "lph1_<43 characters>",
-        "expiresIn": 120,
-        "url": "https://remote.example.org/#handover=lph1_<43 characters>"
-      },
-      "notes": "For a phone paired on the venue Wi-Fi that wants to carry on through the tunnel, and for the show computer's one-time QR code. Only this machine or a valid paired-device token may ask. The code is held as a hash only, in memory, works once and for 120 s; at most 16 are outstanding (the oldest is dropped). It goes in the URL fragment, which browsers never send, so it stays out of server, proxy and Cloudflare logs.",
-      "errors": [
-        [
-          "403",
-          "remote access is off"
-        ],
-        [
-          "409",
-          "this server uses accounts: sign in instead"
-        ],
-        [
-          "403",
-          "only a paired device or the show computer can ask for a one-time code"
-        ],
-        [
-          "409",
-          "no tunnel is running"
-        ]
-      ],
-      "sourceLine": 3035
-    },
-    {
-      "methods": [
-        "POST"
-      ],
-      "path": "/api/remote/redeem",
-      "title": "Pair a browser with a one-time code",
-      "category": "Server and authentication",
-      "auth": "Public",
-      "apiToken": "Yes",
-      "fields": [
-        [
-          "code",
-          "string",
-          "Yes",
-          "-",
-          "The lph1_ code from /api/remote/handover."
-        ],
-        [
-          "deviceName",
-          "string",
-          "No",
-          "\"Phone\"",
-          "As for /api/remote/pair."
-        ]
-      ],
-      "request": {
-        "code": "lph1_<43 characters>",
-        "deviceName": "Safari on iPhone"
-      },
-      "response": {
-        "token": "lpd1_<id>.<secret>",
-        "device": {
-          "id": "9a7b01",
-          "name": "Safari on iPhone",
-          "away": true
-        }
-      },
-      "notes": "The way a device pairs through the Cloudflare Tunnel, where the PIN is refused. The device it creates is marked away and lasts like any other pairing (90 days unused). Invalid codes are throttled per address like PINs. Broadcasts remote_changed on success.",
-      "errors": [
-        [
-          "403",
-          "remote access is off"
-        ],
-        [
-          "409",
-          "this server uses accounts: sign in instead"
-        ],
-        [
-          "400",
-          "expected {\"code\": \"…\"}"
-        ],
-        [
-          "400",
-          "too long"
-        ],
-        [
-          "401",
-          "this code is not valid (any more)"
-        ],
-        [
-          "429",
-          "too many invalid codes (Retry-After and retryAfter in seconds)"
-        ]
-      ],
-      "sourceLine": 3065
+      "sourceLine": 2941
     },
     {
       "methods": [
@@ -615,35 +437,24 @@
       "request": null,
       "response": {
         "enabled": true,
-        "pin": "482913",
-        "trustProxy": false,
         "allowedHosts": [],
+        "tunnelHost": "",
         "machineNames": [
           "stage-pc"
         ],
         "port": 4480,
         "bind": "0.0.0.0",
         "servesUi": true,
-        "pausedFor": 0,
-        "devices": [
-          {
-            "id": "d3f1c2",
-            "name": "Safari on iPhone",
-            "createdAt": 1796000000,
-            "lastUsedAt": 1796003600,
-            "away": false
-          }
-        ],
-        "tunnelHost": null
+        "authRequired": false
       },
-      "notes": "Only this machine (a loopback peer with a loopback Host and no forwarding headers) may manage phone remote while accounts are off; with accounts on, an administrator. A paired device never may. Includes the PIN, so it is never served to anyone else.",
+      "notes": "Only this machine (a loopback peer with a loopback Host and no forwarding headers) may manage phone remote while accounts are off; with accounts on, an administrator. A browser let in by phone remote never may. authRequired mirrors whether accounts are on: the tunnel is served only then.",
       "errors": [
         [
           "403",
           "phone remote can only be set up on the computer running the server"
         ]
       ],
-      "sourceLine": 3114
+      "sourceLine": 2968
     },
     {
       "methods": [
@@ -660,21 +471,7 @@
           "boolean",
           "No",
           "false",
-          "Turn remote access on or off. Turning it on mints a PIN if there is none; off keeps the PIN and devices (refused while off)."
-        ],
-        [
-          "pin",
-          "string",
-          "No",
-          "-",
-          "6–10 digits, or \"rotate\" for a new random one. Does not sign out paired devices."
-        ],
-        [
-          "trustProxy",
-          "boolean",
-          "No",
-          "false",
-          "A reverse proxy on this machine sets X-Forwarded-For; key the PIN throttle on it."
+          "Turn remote access on or off. Off closes the sockets of browsers it let in and of the tunnel."
         ],
         [
           "allowedHosts",
@@ -688,37 +485,25 @@
           "string|null",
           "No",
           "null",
-          "The Cloudflare Tunnel's host name while one runs (the desktop app sets it), or null when it stops. A DNS name, never an IP. It joins the Host allow-list; a change voids outstanding one-time codes."
+          "The Cloudflare Tunnel's host name while one runs (the desktop app sets it), or null when it stops. A DNS name, never an IP. It joins the Host allow-list."
         ]
       ],
       "request": {
-        "enabled": true,
-        "pin": "rotate"
+        "enabled": true
       },
       "response": {
         "enabled": true,
-        "pin": "482913",
-        "trustProxy": false,
         "allowedHosts": [],
+        "tunnelHost": "",
         "machineNames": [
           "stage-pc"
         ],
         "port": 4480,
         "bind": "0.0.0.0",
         "servesUi": true,
-        "pausedFor": 0,
-        "devices": [
-          {
-            "id": "d3f1c2",
-            "name": "Safari on iPhone",
-            "createdAt": 1796000000,
-            "lastUsedAt": 1796003600,
-            "away": false
-          }
-        ],
-        "tunnelHost": null
+        "authRequired": false
       },
-      "notes": "Only this machine (a loopback peer with a loopback Host and no forwarding headers) may manage phone remote while accounts are off; with accounts on, an administrator. A paired device never may. Every field is validated before anything changes. While remote access is on, any request whose Host is not an IP literal, localhost, this machine's name or an allowed host is refused with 403. Broadcasts remote_changed. Every request through the tunnel needs a device token or an account, whatever its Origin; with remote access off the tunnel is refused entirely.",
+      "notes": "Only this machine (a loopback peer with a loopback Host and no forwarding headers) may manage phone remote while accounts are off; with accounts on, an administrator. A browser let in by phone remote never may. Every field is validated before anything changes. While remote access is on, any request whose Host is not an IP literal, localhost, this machine's name or an allowed host is refused with 403. While accounts are off, a web page on another device may run the show but gets 403 on the Server tier and the filesystem (the routes an API token may not reach). Through the tunnel, requests are served only while accounts are on, and then need an account whatever their Origin; with accounts off the tunnel answers the public routes and the renderer's files and refuses everything else with 403; with remote access off it is refused entirely. Broadcasts remote_changed.",
       "errors": [
         [
           "403",
@@ -735,18 +520,6 @@
         [
           "400",
           "enabled: expected a boolean"
-        ],
-        [
-          "400",
-          "trustProxy: expected a boolean"
-        ],
-        [
-          "400",
-          "pin: expected a string"
-        ],
-        [
-          "400",
-          "pin: 6 to 10 digits, or \"rotate\""
         ],
         [
           "400",
@@ -773,97 +546,7 @@
           "tunnelHost: expected a host name"
         ]
       ],
-      "sourceLine": 3122
-    },
-    {
-      "methods": [
-        "DELETE"
-      ],
-      "path": "/api/remote/devices/<string>",
-      "title": "Sign out one paired device",
-      "category": "Server and authentication",
-      "auth": "Admin",
-      "apiToken": "No",
-      "fields": [],
-      "request": null,
-      "response": {
-        "enabled": true,
-        "pin": "482913",
-        "trustProxy": false,
-        "allowedHosts": [],
-        "machineNames": [
-          "stage-pc"
-        ],
-        "port": 4480,
-        "bind": "0.0.0.0",
-        "servesUi": true,
-        "pausedFor": 0,
-        "devices": [
-          {
-            "id": "d3f1c2",
-            "name": "Safari on iPhone",
-            "createdAt": 1796000000,
-            "lastUsedAt": 1796003600,
-            "away": false
-          }
-        ],
-        "tunnelHost": null
-      },
-      "notes": "Only this machine (a loopback peer with a loopback Host and no forwarding headers) may manage phone remote while accounts are off; with accounts on, an administrator. A paired device never may. The device's open sockets are closed on the next broadcast tick (policy close 1008). Broadcasts remote_changed.",
-      "errors": [
-        [
-          "403",
-          "phone remote can only be set up on the computer running the server"
-        ],
-        [
-          "404",
-          "no such device"
-        ]
-      ],
-      "sourceLine": 3193
-    },
-    {
-      "methods": [
-        "DELETE"
-      ],
-      "path": "/api/remote/devices",
-      "title": "Sign out every paired device",
-      "category": "Server and authentication",
-      "auth": "Admin",
-      "apiToken": "No",
-      "fields": [],
-      "request": null,
-      "response": {
-        "enabled": true,
-        "pin": "482913",
-        "trustProxy": false,
-        "allowedHosts": [],
-        "machineNames": [
-          "stage-pc"
-        ],
-        "port": 4480,
-        "bind": "0.0.0.0",
-        "servesUi": true,
-        "pausedFor": 0,
-        "devices": [
-          {
-            "id": "d3f1c2",
-            "name": "Safari on iPhone",
-            "createdAt": 1796000000,
-            "lastUsedAt": 1796003600,
-            "away": false
-          }
-        ],
-        "tunnelHost": null
-      },
-      "notes": "Only this machine (a loopback peer with a loopback Host and no forwarding headers) may manage phone remote while accounts are off; with accounts on, an administrator. A paired device never may. Broadcasts remote_changed.",
-      "errors": [
-        [
-          "403",
-          "phone remote can only be set up on the computer running the server"
-        ]
-      ],
-      "sourceLine": 3205
+      "sourceLine": 2976
     },
     {
       "methods": [
@@ -10292,14 +9975,14 @@
       },
       {
         "op": "remote_changed",
-        "purpose": "Phone remote was switched, or a device paired or was signed out",
+        "purpose": "Phone remote settings changed (switched on or off, hosts, tunnel)",
         "fields": [
           [
             "enabled",
             "boolean",
             "Yes",
             "-",
-            "Whether remote access is on. Managers re-read GET /api/remote; no secrets are broadcast."
+            "Whether remote access is on. Managers re-read GET /api/remote."
           ]
         ],
         "example": {

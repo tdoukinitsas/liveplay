@@ -1,32 +1,32 @@
-// Phone remote: the server hands its UI to browsers on the network, and a
-// browser on another device must pair with the PIN before it controls the rig.
+// Phone remote: the server hands its UI to browsers on the network. There is
+// no PIN: on the venue network a phone gets in like any client of the open
+// posture, and the internet (Cloudflare Tunnel) is served only with accounts.
 //
 // What this pins:
-//   • OFF BY DEFAULT. No UI is served, pairing is refused, and nothing about
-//     the existing posture changes (no token needed for REST or the socket).
+//   • OFF BY DEFAULT. No UI is served, and nothing about the existing posture
+//     changes (no token needed for REST or the socket).
 //   • Only this machine, addressed by a loopback name, can read or change the
-//     settings while accounts are off: the PIN is in them. A request relayed
-//     by a proxy (any X-Forwarded-* header) is not "this machine".
+//     settings while accounts are off. A request relayed by a proxy (any
+//     X-Forwarded-* header) is not "this machine". No PIN in them.
 //   • While on: the UI is served with a history fallback and no path escape;
-//     a foreign Host is refused on REST and on the socket (DNS rebinding);
-//     a web page from another device needs a paired token for state-changing
-//     REST and for the socket; a client without a web Origin (Companion,
-//     scripts, the desktop app) is unaffected.
-//   • Pairing: wrong PIN → 401; the 5th wrong PIN reports a wait; locked → 429
-//     with Retry-After; right PIN → a token that works on REST and the socket.
-//   • A paired device stays out of the Server tier and the filesystem.
-//   • Revoking it, or switching remote access off, closes its socket.
-//   • The Cloudflare Tunnel (Cf-Connecting-Ip / Cf-Ray): every request needs a
-//     device token, Origin or not; the PIN is refused; a one-time code from a
-//     paired phone pairs once, as an "away" device; off means off for it too.
-//   • State survives a restart.
+//     a foreign Host is refused on REST and on the socket (DNS rebinding).
+//   • Accounts off: a phone runs the show without signing in, but stays out
+//     of the Server tier and the filesystem, and cannot make an account.
+//     Switching phone remote off closes its socket.
+//   • The tunnel (Cf-Connecting-Ip / Cf-Ray) with accounts off: the sign-in
+//     page and its public routes, nothing else — no control, no socket, no
+//     account bootstrap from the internet.
+//   • The tunnel with accounts on: an account signs in and runs the show;
+//     wrong passwords throttle that visitor, not this desk; switching
+//     accounts off (or phone remote off) closes its socket.
+//   • The old pairing routes are gone; a file from the PIN version loads
+//     without its PIN. State survives a restart.
 //
 // A phone is simulated with an http Origin plus an X-Forwarded-For header: the
 // forwarding header makes a loopback request count as "not this machine",
 // exactly as it does for a real reverse proxy in front of the server.
 //
-// Starts its own server and OWNS remote-access.json beside the binary for the
-// duration — an existing one is moved aside and put back.
+// Starts its own server with its own data folder.
 //
 //   node server/tests/e2e/remote-access-e2e.js [path-to-liveplay-server] [web-root]
 const WebSocket = require(require.resolve('ws', { paths: [process.cwd()] }));
@@ -41,8 +41,7 @@ const EXE = process.argv[2] || path.join('server', 'build', 'Release',
 const PORT     = Number(process.env.LIVEPLAY_E2E_PORT) || 4574;
 // Its own data folder. Without one the server keeps its state beside the
 // executable, which is where the desktop app's server keeps the real phone
-// remote settings: the suite would switch them, change the PIN and sign
-// devices out.
+// remote settings and accounts: the suite would switch them and make one.
 const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'lp-remote-e2e-'));
 
 // A throwaway web root, so the suite does not depend on a client build.
@@ -152,8 +151,6 @@ const close = c => { try { c && c.ws && c.ws.close(); } catch { /* gone */ } };
     ok('off: no UI served', r.status === 404, `status ${r.status}`);
     r = await req('/api/remote/status');
     ok('off: status says disabled', r.status === 200 && r.body.enabled === false);
-    r = await req('/api/remote/pair', { method: 'POST', body: { pin: '000000' } });
-    ok('off: pairing refused', r.status === 403, `status ${r.status}`);
     r = await req('/api/transport/stop_all', { method: 'POST', headers: PHONE });
     ok('off: posture unchanged, a browser on the LAN still works', r.status === 200, `status ${r.status}`);
 
@@ -162,12 +159,12 @@ const close = c => { try { c && c.ws && c.ws.close(); } catch { /* gone */ } };
     ok('a relayed request may not read the settings', r.status === 403, `status ${r.status}`);
     r = await raw('/api/remote', { Host: 'evil.example' });
     ok('a foreign Host may not read the settings (rebinding)', r.status === 403, `status ${r.status}`);
-    r = await req('/api/remote', { method: 'PATCH', body: { enabled: true, trustProxy: true } });
+    r = await req('/api/remote', { method: 'PATCH', body: { enabled: true } });
     ok('this machine switches it on', r.status === 200 && r.body.enabled === true);
-    const pin = r.body.pin;
-    ok('a 6-digit PIN was minted', /^\d{6}$/.test(pin), pin);
-    r = await req('/api/remote', { method: 'PATCH', body: { pin: '12' } });
-    ok('a bad PIN is refused', r.status === 400);
+    ok('no PIN, no devices in the settings',
+       !('pin' in r.body) && !('devices' in r.body) && r.body.authRequired === false, JSON.stringify(r.body));
+    r = await req('/api/remote', { method: 'PATCH', body: { allowedHosts: 'x' } });
+    ok('a bad value is refused', r.status === 400);
 
     // ---- UI + Host allow-list -------------------------------------------
     r = await req('/');
@@ -200,135 +197,147 @@ const close = c => { try { c && c.ws && c.ws.close(); } catch { /* gone */ } };
     ok('on: foreign Host refused on the socket', !evilWs.opened && evilWs.status === 403, `${evilWs.status}`);
     close(evilWs);
 
-    // ---- the gate ---------------------------------------------------------
+    // ---- a phone on the Wi-Fi, accounts off ---------------------------------
     r = await req('/api/remote/status', { headers: PHONE });
-    ok('a phone is told to pair', r.body.pairingRequired === true && r.body.pinLength === 6);
+    ok('a phone is told it is on and accounts are off',
+       r.body.enabled === true && r.body.authRequired === false && r.body.viaTunnel === false &&
+       !('pairingRequired' in r.body) && !('pinLength' in r.body), JSON.stringify(r.body));
     r = await req('/api/transport/stop_all', { method: 'POST', headers: PHONE });
-    ok('an unpaired phone cannot control', r.status === 401, `status ${r.status}`);
-    const unpaired = await connect({ headers: PHONE });
-    ok('an unpaired phone gets no socket', !unpaired.opened && unpaired.status === 401, `${unpaired.status}`);
-    close(unpaired);
+    ok('a phone controls without pairing', r.status === 200, `status ${r.status}`);
+    let phoneWs = await connect({ headers: PHONE });
+    ok('a phone opens a socket', phoneWs.opened, `${phoneWs.status}`);
+    r = await req('/api/server/config', { method: 'PATCH', headers: PHONE, body: {} });
+    ok('a phone cannot change the server', r.status === 403, `status ${r.status}`);
+    r = await req('/api/fs/mkdir', { method: 'POST', headers: PHONE, body: { path: '/tmp/x' } });
+    ok('a phone cannot touch files', r.status === 403, `status ${r.status}`);
+    r = await req('/api/remote', { headers: PHONE });
+    ok('a phone cannot read the phone remote settings', r.status === 403, `status ${r.status}`);
+    r = await req('/api/users', { method: 'POST', headers: PHONE,
+                                  body: { name: 'phone', password: 'phone-password-1' } });
+    ok('a phone cannot make an account', r.status === 403, `status ${r.status}`);
     r = await req('/api/transport/stop_all', { method: 'POST' });
     ok('a client without a web Origin (Companion) is unaffected', r.status === 200);
     const native = await connect();
     ok('…and still opens a socket', native.opened);
-    close(native);
 
-    // ---- pairing + lockout -------------------------------------------------
-    const wrong = { method: 'POST', body: { pin: pin === '000000' ? '111111' : '000000' } };
-    const attacker = { ...PHONE, 'X-Forwarded-For': '192.168.1.66' };
-    for (let i = 1; i <= 4; i++) {
-      r = await req('/api/remote/pair', { ...wrong, headers: attacker });
-      ok(`wrong PIN ${i} → 401`, r.status === 401 && r.body.retryAfter === 0, `status ${r.status}`);
+    // ---- the old pairing routes are gone ----------------------------------
+    for (const p of ['/api/remote/pair', '/api/remote/redeem', '/api/remote/handover']) {
+      r = await req(p, { method: 'POST', body: { pin: '123456' } });
+      ok(`gone: POST ${p}`, r.status === 404 || r.status === 405, `status ${r.status}`);
     }
-    r = await req('/api/remote/pair', { ...wrong, headers: attacker });
-    ok('the 5th wrong PIN reports a wait', r.status === 401 && r.body.retryAfter >= 60, JSON.stringify(r.body));
-    r = await req('/api/remote/pair', { method: 'POST', body: { pin }, headers: attacker });
-    ok('locked → 429 even with the right PIN', r.status === 429 && Number(r.headers.get('retry-after')) > 0);
+    r = await req('/api/remote/devices', { method: 'DELETE' });
+    ok('gone: DELETE /api/remote/devices', r.status === 404 || r.status === 405, `status ${r.status}`);
 
-    r = await req('/api/remote/pair', { method: 'POST', body: { pin, deviceName: 'Stage phone' }, headers: PHONE });
-    ok('another address pairs with the right PIN', r.status === 200 && /^lpd1_/.test(r.body.token || ''));
-    const token = r.body.token;
-    const deviceId = r.body.device && r.body.device.id;
-    r = await req('/api/remote/status', { headers: PHONE, token });
-    ok('status says paired', r.body.paired === true && r.body.pairingRequired === false);
-    r = await req('/api/transport/stop_all', { method: 'POST', headers: PHONE, token });
-    ok('a paired phone controls', r.status === 200, `status ${r.status}`);
-    r = await req('/api/server/config', { method: 'PATCH', headers: PHONE, token, body: {} });
-    ok('a paired phone cannot change the server', r.status === 403, `status ${r.status}`);
-    r = await req('/api/fs/mkdir', { method: 'POST', headers: PHONE, token, body: { path: '/tmp/x' } });
-    ok('a paired phone cannot touch files', r.status === 403, `status ${r.status}`);
-    r = await req('/api/remote', { headers: PHONE, token });
-    ok('a paired phone cannot read the PIN', r.status === 403, `status ${r.status}`);
-    let phoneWs = await connect({ token, headers: PHONE });
-    ok('a paired phone opens a socket', phoneWs.opened, `${phoneWs.status}`);
+    // ---- switching off closes the phone, not the desk ------------------------
+    r = await req('/api/remote', { method: 'PATCH', body: { enabled: false } });
+    ok('switched off', r.status === 200 && r.body.enabled === false);
+    ok('switching off closes the phone\'s socket', await waitClosed(phoneWs));
+    ok('…but not the desk\'s (no web Origin)', native.ws.readyState === WebSocket.OPEN);
+    close(native);
+    r = await req('/');
+    ok('switching off stops serving the UI', r.status === 404);
+    await req('/api/remote', { method: 'PATCH', body: { enabled: true } });
 
-    // ---- the tunnel ---------------------------------------------------------
+    // ---- the tunnel, accounts off -------------------------------------------
     r = await req('/api/remote', { method: 'PATCH', body: { tunnelHost: '203.0.113.9' } });
     ok('tunnel: an IP is not a tunnel host', r.status === 400, `status ${r.status}`);
-    r = await req('/api/remote/handover', { method: 'POST', token, headers: PHONE });
-    ok('tunnel: no code while no tunnel runs', r.status === 409, `status ${r.status}`);
     r = await req('/api/remote', { method: 'PATCH', body: { tunnelHost: 'Remote.Example.org' } });
     ok('tunnel: this machine sets the host', r.status === 200 && r.body.tunnelHost === 'remote.example.org',
        JSON.stringify(r.body.tunnelHost));
     r = await raw('/api/health', { Host: 'remote.example.org' });
     ok('tunnel: its host is answered', r.status === 200, `status ${r.status}`);
     r = await req('/api/remote/status', { headers: TUNNEL });
-    ok('tunnel: status says so, offers no PIN and no address',
-       r.body.viaTunnel === true && r.body.pinLength === 0 && r.body.pairingRequired === true && !r.body.tunnelUrl,
-       JSON.stringify(r.body));
+    ok('tunnel: status says it needs accounts',
+       r.body.viaTunnel === true && r.body.authRequired === false && !r.body.tunnelUrl, JSON.stringify(r.body));
+    r = await req('/', { headers: TUNNEL });
+    ok('tunnel: the sign-in page loads (to say why)', r.status === 200, `status ${r.status}`);
+    r = await req('/api/auth/status', { headers: TUNNEL });
+    ok('tunnel: auth status answers', r.status === 200, `status ${r.status}`);
     r = await req('/api/transport/stop_all', { method: 'POST', headers: TUNNEL });
-    ok('tunnel: no Origin is no excuse', r.status === 401, `status ${r.status}`);
+    ok('tunnel: no control without accounts', r.status === 403, `status ${r.status}`);
+    r = await req('/api/transport/stop_all', { method: 'POST', headers: { ...TUNNEL, Origin: 'https://remote.example.org' } });
+    ok('tunnel: …from a browser either', r.status === 403, `status ${r.status}`);
+    r = await raw('/api/project', { Host: 'remote.example.org' });
+    ok('tunnel: by its host name alone, too', r.status === 403, `status ${r.status}`);
+    r = await req('/api/users', { method: 'POST', headers: TUNNEL,
+                                  body: { name: 'intruder', password: 'intruder-password' } });
+    ok('tunnel: nobody makes the first account from the internet', r.status === 403, `status ${r.status}`);
+    r = await req('/api/remote', { headers: TUNNEL });
+    ok('tunnel: settings refused', r.status === 403, `status ${r.status}`);
     const tunWs = await connect({ headers: TUNNEL });
-    ok('tunnel: no socket without a device', !tunWs.opened && tunWs.status === 401, `${tunWs.status}`);
+    ok('tunnel: no socket without accounts', !tunWs.opened && tunWs.status === 403, `${tunWs.status}`);
     close(tunWs);
-    r = await req('/api/remote/pair', { method: 'POST', body: { pin }, headers: TUNNEL });
-    ok('tunnel: the right PIN is refused', r.status === 403, `status ${r.status}`);
-    r = await req('/api/remote/status', { headers: PHONE, token });
-    ok('tunnel: a paired phone on the Wi-Fi learns the address', r.body.tunnelUrl === 'https://remote.example.org');
-    r = await req('/api/remote/handover', { method: 'POST', headers: PHONE });
-    ok('tunnel: a stranger gets no code', r.status === 403, `status ${r.status}`);
-    r = await req('/api/remote/handover', { method: 'POST', token, headers: PHONE });
-    const code = r.body && r.body.code;
-    ok('tunnel: a paired phone gets a one-time code',
-       r.status === 200 && /^lph1_/.test(code || '') && r.body.expiresIn === 120 &&
-       r.body.url === `https://remote.example.org/#handover=${code}`, JSON.stringify(r.body));
-    r = await req('/api/remote/redeem', { method: 'POST', body: { code: 'lph1_nope', deviceName: 'x' }, headers: TUNNEL });
-    ok('tunnel: a made-up code is refused', r.status === 401, `status ${r.status}`);
-    r = await req('/api/remote/redeem', { method: 'POST', body: { code, deviceName: 'Stage phone (away)' }, headers: TUNNEL });
-    const awayToken = r.body && r.body.token;
-    const awayId = r.body && r.body.device && r.body.device.id;
-    ok('tunnel: the code pairs an away device',
-       r.status === 200 && /^lpd1_/.test(awayToken || '') && r.body.device.away === true, JSON.stringify(r.body));
-    r = await req('/api/remote/redeem', { method: 'POST', body: { code, deviceName: 'again' }, headers: TUNNEL });
-    ok('tunnel: the code works once', r.status === 401, `status ${r.status}`);
-    r = await req('/api/transport/stop_all', { method: 'POST', headers: TUNNEL, token: awayToken });
-    ok('tunnel: the away device controls', r.status === 200, `status ${r.status}`);
-    const awayWs = await connect({ token: awayToken, headers: TUNNEL });
-    ok('tunnel: the away device opens a socket', awayWs.opened, `${awayWs.status}`);
-    r = await req('/api/server/config', { method: 'PATCH', headers: TUNNEL, token: awayToken, body: {} });
-    ok('tunnel: the away device cannot change the server', r.status === 403, `status ${r.status}`);
-    r = await req('/api/remote', { headers: TUNNEL, token: awayToken });
-    ok('tunnel: nor read the PIN', r.status === 403, `status ${r.status}`);
+
+    // ---- the tunnel, accounts on ---------------------------------------------
+    const ADMIN = { name: 'stage-admin', password: 'correct horse battery' };
+    r = await req('/api/users', { method: 'POST', body: ADMIN });
+    ok('this machine makes the first account (accounts on)', r.status === 200, `status ${r.status}`);
     r = await req('/api/remote');
-    ok('tunnel: the device list marks it away', r.body.devices.some(d => d.away === true));
-    r = await req('/api/remote', { method: 'PATCH', body: { enabled: false } });
-    ok('tunnel: switching off closes the away socket too', await waitClosed(awayWs));
+    ok('settings: authRequired', r.status === 401 || (r.body && r.body.authRequired === true), `status ${r.status}`);
+    r = await req('/api/remote/status', { headers: TUNNEL });
+    ok('tunnel: status says accounts are on, no address to strangers',
+       r.body.authRequired === true && !r.body.tunnelUrl, JSON.stringify(r.body));
+    r = await req('/api/transport/stop_all', { method: 'POST', headers: TUNNEL });
+    ok('tunnel: signing in is required', r.status === 401, `status ${r.status}`);
+    for (let i = 0; i < 5; i++)
+      await req('/api/auth/login', { method: 'POST', headers: TUNNEL, body: { ...ADMIN, password: 'wrong-' + i } });
+    r = await req('/api/auth/login', { method: 'POST', headers: TUNNEL, body: ADMIN });
+    ok('tunnel: wrong passwords throttle that visitor', r.status === 429, `status ${r.status}`);
+    r = await req('/api/auth/login', { method: 'POST', body: ADMIN });
+    ok('…not this desk', r.status === 200, `status ${r.status}`);
+    const deskToken = r.body.token;
+    r = await req('/api/auth/login', { method: 'POST', headers: { ...TUNNEL, 'Cf-Connecting-Ip': '198.51.100.4' },
+                                       body: ADMIN });
+    ok('tunnel: another visitor signs in', r.status === 200 && !!r.body.token, `status ${r.status}`);
+    const awayToken = r.body.token;
+    r = await req('/api/transport/stop_all', { method: 'POST', headers: TUNNEL, token: awayToken });
+    ok('tunnel: a signed-in phone controls', r.status === 200, `status ${r.status}`);
+    r = await req('/api/remote/status', { headers: TUNNEL, token: awayToken });
+    ok('tunnel: a signed-in phone learns the address', r.body.tunnelUrl === 'https://remote.example.org',
+       JSON.stringify(r.body));
+    let awayWs = await connect({ token: awayToken, headers: TUNNEL });
+    ok('tunnel: a signed-in phone opens a socket', awayWs.opened, `${awayWs.status}`);
+    const anonTun = await connect({ headers: TUNNEL });
+    ok('tunnel: no socket without signing in', !anonTun.opened && anonTun.status === 401, `${anonTun.status}`);
+    close(anonTun);
+    r = await req('/api/remote', { method: 'PATCH', token: deskToken, body: { enabled: false } });
+    ok('tunnel: switching phone remote off closes its socket', r.status === 200 && await waitClosed(awayWs));
     r = await req('/api/health', { headers: TUNNEL });
     ok('tunnel: off means nothing comes through', r.status === 403, `status ${r.status}`);
-    await req('/api/remote', { method: 'PATCH', body: { enabled: true, tunnelHost: null } });
+    await req('/api/remote', { method: 'PATCH', token: deskToken, body: { enabled: true } });
+    awayWs = await connect({ token: awayToken, headers: TUNNEL });
+    ok('tunnel: back on, the phone reconnects', awayWs.opened, `${awayWs.status}`);
+    r = await req('/api/auth/required', { method: 'PATCH', token: deskToken,
+                                          body: { required: false, password: ADMIN.password } });
+    ok('accounts switched off', r.status === 200 && r.body.authRequired === false, `status ${r.status}`);
+    ok('tunnel: switching accounts off closes its socket', await waitClosed(awayWs));
+    r = await req('/api/transport/stop_all', { method: 'POST', headers: TUNNEL, token: awayToken });
+    ok('tunnel: and nothing comes through any more', r.status === 403, `status ${r.status}`);
+    r = await req('/api/remote', { method: 'PATCH', body: { tunnelHost: null } });
     r = await raw('/api/health', { Host: 'remote.example.org' });
     ok('tunnel: a closed tunnel\'s host is foreign again', r.status === 403, `status ${r.status}`);
-    r = await req(`/api/remote/devices/${awayId}`, { method: 'DELETE' });
-    ok('tunnel: the away device can be signed out', r.status === 200 && !r.body.devices.some(d => d.away));
-    phoneWs = await connect({ token, headers: PHONE });   // switching off closed it
-
-    // ---- revoke closes the socket ----------------------------------------
-    r = await req(`/api/remote/devices/${deviceId}`, { method: 'DELETE' });
-    ok('this machine signs the phone out', r.status === 200 && r.body.devices.length === 0);
-    ok('…and its socket is closed', await waitClosed(phoneWs));
-    r = await req('/api/transport/stop_all', { method: 'POST', headers: PHONE, token });
-    ok('…and its token is refused', r.status === 401);
-
-    // ---- switching off ----------------------------------------------------
-    r = await req('/api/remote/pair', { method: 'POST', body: { pin }, headers: PHONE });
-    const token2 = r.body.token;
-    const ws2 = await connect({ token: token2, headers: PHONE });
-    ok('re-paired socket open', ws2.opened);
-    r = await req('/api/remote', { method: 'PATCH', body: { enabled: false } });
-    ok('switched off', r.status === 200 && r.body.enabled === false);
-    ok('switching off closes paired sockets', await waitClosed(ws2));
-    r = await req('/');
-    ok('switching off stops serving the UI', r.status === 404);
 
     // ---- restart ------------------------------------------------------------
-    await req('/api/remote', { method: 'PATCH', body: { enabled: true } });
+    await req('/api/remote', { method: 'PATCH', body: { tunnelHost: 'remote.example.org' } });
     await stop();
     ok('server restarts', await start());
     r = await req('/api/remote');
-    ok('on/off and the PIN survive a restart', r.body.enabled === true && r.body.pin === pin);
-    r = await req('/api/transport/stop_all', { method: 'POST', headers: PHONE, token: token2 });
-    ok('a paired device survives a restart', r.status === 200, `status ${r.status}`);
+    ok('on/off and the tunnel host survive a restart',
+       r.body.enabled === true && r.body.tunnelHost === 'remote.example.org', JSON.stringify(r.body));
+
+    // ---- a file from the PIN version ------------------------------------------
+    await stop();
+    fs.writeFileSync(path.join(DATA_DIR, 'remote-access.json'), JSON.stringify({
+      version: 1, enabled: true, pin: '424242', trustProxy: true, allowedHosts: [],
+      tunnelHost: '', devices: [{ id: 'ab12', name: 'Old phone', hash: 'x', createdAt: 1, lastUsedAt: 1 }],
+    }));
+    ok('server starts on a PIN-era file', await start());
+    r = await req('/api/remote');
+    ok('…still on, without the PIN or the devices',
+       r.body.enabled === true && !('pin' in r.body) && !('devices' in r.body), JSON.stringify(r.body));
+    r = await req('/api/transport/stop_all', { method: 'POST', headers: PHONE,
+                                              token: 'lpd1_ab12.whatever' });
+    ok('…and a phone gets in without its old token', r.status === 200, `status ${r.status}`);
     await req('/api/remote', { method: 'PATCH', body: { enabled: false } });
   } finally {
     await stop();
