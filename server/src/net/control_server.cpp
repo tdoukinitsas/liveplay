@@ -3043,7 +3043,14 @@ void ControlServer::install_routes() {
             // (a build in progress, phone remote still off) stays missing for
             // the phone long after the server has it.
             if (res.code != 200) res.set_header("Cache-Control", "no-store");
-            res.end();
+            // No res.end() here: Crow's router ends a catch-all response
+            // itself, right after this returns. Ending it here too sent it,
+            // cleared the connection's response, and then Crow's own end()
+            // marked that cleared response finished, so the NEXT request on
+            // the same keep-alive connection skipped this handler and got the
+            // router's bare 404. Every second file failed; through Cloudflare,
+            // which keeps its connections open, the page's scripts did and
+            // the phone stayed black.
         });
 
     CROW_ROUTE(app, "/api/prefs").methods(crow::HTTPMethod::Get)
