@@ -944,6 +944,8 @@ function createClient() {
     const url = httpBase.value + path;
     // eslint-disable-next-line no-console
     console.log('[liveplay] rest start:', init?.method || 'GET', url);
+    // The credential this request goes out with. A 401 is about that one only.
+    const sentToken = authToken.value;
     let res: Response;
     try {
       res = await fetch(url, {
@@ -964,6 +966,14 @@ function createClient() {
     }
     // eslint-disable-next-line no-console
     console.log('[liveplay] rest headers:', res.status, res.statusText, 'for', url);
+    if (res.status === 401 && sentToken !== authToken.value) {
+      // Sent before this browser paired or signed in, answered after: the
+      // refusal is about a credential it no longer holds, so it must not
+      // throw away the new one. (Through the tunnel every request needs the
+      // token, and one that set out a moment before the hand-over code was
+      // redeemed used to sign the phone straight out again.)
+      throw new Error('401 — sent before the current credential');
+    }
     if (res.status === 401 && remoteEnabled.value && !authRequired.value) {
       // Not an account problem: this browser's pairing was withdrawn (signed
       // out on the desktop, or the pairing expired). Ask for the PIN again.
