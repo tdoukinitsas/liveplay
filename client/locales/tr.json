@@ -10,6 +10,7 @@
   },
   "menu": {
     "file": "Dosya",
+    "edit": "Düzenle",
     "newProject": "Yeni Proje",
     "openProject": "Proje Aç",
     "openRecent": "Son Kullanılanı Aç",

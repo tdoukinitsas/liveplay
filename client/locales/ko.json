@@ -10,6 +10,7 @@
   },
   "menu": {
     "file": "파일",
+    "edit": "편집",
     "newProject": "새 프로젝트",
     "openProject": "프로젝트 열기",
     "openRecent": "최근 프로젝트 열기",

@@ -10,6 +10,7 @@
   },
   "menu": {
     "file": "Fișier",
+    "edit": "Editare",
     "newProject": "Proiect nou",
     "openProject": "Deschide proiect",
     "openRecent": "Deschide recente",

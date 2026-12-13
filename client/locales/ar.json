@@ -10,6 +10,7 @@
   },
   "menu": {
     "file": "ملف",
+    "edit": "تحرير",
     "newProject": "مشروع جديد",
     "openProject": "فتح مشروع",
     "openRecent": "فتح مشروع حديث",

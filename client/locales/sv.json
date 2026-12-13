@@ -10,6 +10,7 @@
   },
   "menu": {
     "file": "Arkiv",
+    "edit": "Redigera",
     "newProject": "Nytt projekt",
     "openProject": "Öppna projekt",
     "openRecent": "Öppna senaste",

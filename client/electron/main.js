@@ -2589,6 +2589,7 @@ const menuTranslations = Object.entries(localeFiles).reduce((acc, [code, data]) 
     newProject: data.menu.newProject,
     openProject: data.menu.openProject,
     openRecent: data.menu.openRecent || 'Open Recent',
+    edit: data.menu.edit || 'Edit',
     clearRecentProjects: data.menu.clearRecentProjects || 'Clear Recently Opened',
     noRecentProjects: data.menu.noRecentProjects || 'No Recent Projects',
     saveProject: data.menu.saveProject,
@@ -2744,6 +2745,26 @@ function createMenu(locale = 'en', isDev = false) {
             app.quit();
           }
         }
+      ]
+    },
+    // Cut, copy, paste and select-all in text fields. On macOS these keys
+    // reach a field only through an Edit menu: without one, nothing can be
+    // pasted anywhere in the app (a tunnel token, a server address). The page
+    // sees each key first, so the workspace's own Cmd+A/C/V on cues, which
+    // calls preventDefault, keeps working; in a field it leaves the key here.
+    {
+      label: t.edit,
+      submenu: [
+        { role: 'undo' },
+        { role: 'redo' },
+        { type: 'separator' },
+        { role: 'cut' },
+        { role: 'copy' },
+        { role: 'paste' },
+        ...(process.platform === 'darwin' ? [{ role: 'pasteAndMatchStyle' }] : []),
+        { role: 'delete' },
+        { type: 'separator' },
+        { role: 'selectAll' },
       ]
     },
     {

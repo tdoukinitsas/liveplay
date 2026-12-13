@@ -10,6 +10,7 @@
   },
   "menu": {
     "file": "Fichier",
+    "edit": "Édition",
     "newProject": "Nouveau projet",
     "openProject": "Ouvrir un projet",
     "openRecent": "Ouvrir un projet récent",

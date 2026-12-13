@@ -10,6 +10,7 @@
   },
   "menu": {
     "file": "文件",
+    "edit": "编辑",
     "newProject": "新建项目",
     "openProject": "打开项目",
     "openRecent": "打开最近的项目",
