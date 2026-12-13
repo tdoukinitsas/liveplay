@@ -501,7 +501,14 @@
     "wrongWait": "Diese PIN stimmt nicht. Zu viele Versuche: warte {seconds} s.",
     "locked": "Zu viele falsche PINs. Versuche es in {seconds} s erneut.",
     "failed": "Koppeln fehlgeschlagen: {error}",
-    "hint": "Am Show-Rechner: Einstellungen → Handy-Fernbedienung. Die PIN steht nie im Link oder im QR-Code."
+    "hint": "Am Show-Rechner: Einstellungen → Handy-Fernbedienung. Die PIN steht nie im Link oder im QR-Code.",
+    "awayTitle": "LivePlay unterwegs nutzen",
+    "awayMessage": "Du hast LivePlay über das Internet geöffnet. Die PIN gilt hier nicht, damit sie niemand aus der Ferne erraten kann. So kommst du rein:",
+    "awayStepWifi": "Im WLAN der Veranstaltung LivePlay auf diesem Handy öffnen, mit der PIN koppeln und dann Einstellungen → Handy-Fernbedienung → Unterwegs weiter nutzen tippen.",
+    "awayStepCode": "Oder am Show-Rechner Einstellungen → Handy-Fernbedienung → Einmal-Code zeigen öffnen und den Code mit diesem Handy scannen.",
+    "awayHint": "Ein Einmal-Code gilt einmal und zwei Minuten lang. Die Kopplung, die er erzeugt, hält wie jede andere.",
+    "codeInvalid": "Dieser Einmal-Code ist nicht mehr gültig. Er gilt nur einmal und zwei Minuten lang: lass dir einen neuen geben.",
+    "codeLocked": "Zu viele ungültige Codes. Warte ein paar Minuten und scanne dann einen neuen."
   },
   "remote": {
     "intro": "Steuere die Show von einem Handy oder Tablet im selben Netzwerk. Das Gerät öffnet die Adresse dieses Servers im Browser und wird einmalig mit der PIN gekoppelt.",
@@ -1793,6 +1800,55 @@
           "10": "USB 17/18"
         }
       }
+    }
+  },
+  "tunnel": {
+    "group": "Unterwegs",
+    "intro": "Ein Cloudflare-Tunnel macht diesen Rechner aus dem Internet erreichbar, sodass gekoppelte Handys auch über mobile Daten funktionieren. Nur gekoppelte Geräte kommen rein; die PIN wird über den Tunnel nicht angenommen. Am Router muss kein Port geöffnet werden.",
+    "desktopOnly": "Den Tunnel betreibt die LivePlay-App auf dem Rechner, auf dem der Audio-Server läuft.",
+    "quick": "Schneller Tunnel (ohne Konto)",
+    "quickHelp": "Eine zufällige Adresse https://….trycloudflare.com. Sie ändert sich bei jedem Start des Tunnels; unterwegs gekoppelte Handys brauchen danach einen neuen Einmal-Code.",
+    "named": "Eigener Tunnel und eigene Domain",
+    "namedHelp": "Ein Tunnel, den du bei Cloudflare angelegt hast (Zero Trust → Networks → Tunnels), mit einem öffentlichen Hostnamen, dessen Dienst http://localhost:{port} ist. Immer dieselbe Adresse: Handys bleiben gekoppelt.",
+    "hostname": "Öffentlicher Hostname",
+    "token": "Tunnel-Token",
+    "tokenPlaceholder": "Token aus dem Cloudflare-Dashboard einfügen",
+    "tokenSaved": "Gespeichert (verschlüsselt). Zum Ersetzen einen neuen einfügen.",
+    "tokenHelp": "Wird mit dem Schlüsselbund dieses Rechners verschlüsselt gespeichert und nie wieder angezeigt.",
+    "noSecureStorage": "Dieser Rechner hat keinen sicheren Speicher für das Token, daher geht hier kein eigener Tunnel.",
+    "forgetToken": "Token vergessen",
+    "start": "Tunnel starten",
+    "stop": "Tunnel stoppen",
+    "statusOff": "Aus",
+    "statusDownloading": "Lade cloudflared {version} … {percent} %",
+    "statusStarting": "Verbinde mit Cloudflare …",
+    "statusOnline": "Online unter",
+    "statusRestarting": "Neustart: {reason}",
+    "notSynced": "Der Audio-Server kennt die Adresse des Tunnels noch nicht. Mit Konten: diesen Bereich als Administrator angemeldet öffnen.",
+    "runningHelp": "Solange der Tunnel läuft, geht dieser Rechner nicht in den Ruhezustand. Er stoppt, wenn LivePlay beendet wird, und startet mit LivePlay wieder.",
+    "accountsOn": "Konten sind an: Über den Tunnel melden sich alle mit ihrem Konto an statt mit einem Einmal-Code.",
+    "showCode": "Einmal-Code zeigen",
+    "codeLabel": "Einmal-Code für die Tunnel-Adresse",
+    "codeHelp": "Mit der Handy-Kamera scannen. Der Code gilt einmal und zwei Minuten lang und koppelt das Handy für die Tunnel-Adresse.",
+    "codeExpired": "Dieser Code ist abgelaufen.",
+    "newCode": "Neuer Code",
+    "hideCode": "Ausblenden",
+    "awayTitle": "Unterwegs",
+    "awayHelp": "Der Show-Rechner betreibt einen Tunnel, also kann dieses Handy auch über mobile Daten weiterarbeiten. Tippe einmal unten, solange du noch im WLAN der Veranstaltung bist: Dann ist dieses Handy auch für die Internet-Adresse gekoppelt.",
+    "awayButton": "Unterwegs weiter nutzen",
+    "awayDevice": "unterwegs",
+    "viaTunnelNote": "Über das Internet verbunden (Cloudflare-Tunnel).",
+    "reason": {
+      "remoteMode": "Der Tunnel läuft nur neben dem eigenen Audio-Server dieses Rechners (Lokal-Modus).",
+      "namedIncomplete": "Erst Hostname und Token eingeben.",
+      "unverified": "Dieser LivePlay-Build hat keine Prüfsumme für cloudflared und startet es deshalb nicht.",
+      "unsupported": "Cloudflare bietet für diesen Rechner kein cloudflared an.",
+      "download": "cloudflared konnte nicht geladen werden. Prüfe die Internetverbindung.",
+      "badToken": "Cloudflare hat das Token abgelehnt. Kopiere es erneut aus dem Dashboard.",
+      "rateLimited": "Cloudflare begrenzt gerade schnelle Tunnel. Neuer Versuch in Kürze.",
+      "network": "Cloudflare ist von hier aus nicht erreichbar.",
+      "exited": "cloudflared wurde unerwartet beendet.",
+      "serverDown": "Warte auf den Audio-Server."
     }
   }
 }
