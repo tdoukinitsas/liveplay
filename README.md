@@ -101,6 +101,22 @@ The QR code carries only the address, never the PIN. Wrong PINs lock that phone 
 
 On a phone the window shows one pane at a time, with GO and Stop at the bottom and tabs to switch between the playlist, cart and mixer. Each device keeps its own Show Mode unless **Follow the show's Show Mode** is ticked under Appearance. The page can be added to the home screen. Behind a reverse proxy, add its host name under **Behind a Reverse Proxy → Extra host names**, and tick **A proxy on this computer sets X-Forwarded-For** if it runs on the same computer.
 
+#### Away from the venue (Cloudflare Tunnel)
+
+Paired phones can keep working over mobile data through a [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/). The show computer connects out to Cloudflare, so no router port is opened. Under **Settings → Phone Remote → Away from the venue**, choose:
+
+- **Quick tunnel**: no account. You get a random `https://….trycloudflare.com` address, which changes every time the tunnel starts.
+- **My own tunnel and domain**: create a tunnel in the Cloudflare dashboard (Zero Trust → Networks → Tunnels) with a public host name whose service is `http://localhost:4480`, then enter that host name and the tunnel's token. The address stays the same, so phones stay paired across restarts.
+
+Then click **Start tunnel**. On first use LivePlay downloads Cloudflare's `cloudflared` and runs it only if its SHA-256 matches the checksum pinned in the app. The token is stored encrypted with the computer's keychain. While the tunnel runs, the computer does not sleep; if `cloudflared` stops, it is restarted. It stops when LivePlay quits and starts again with LivePlay.
+
+Through the tunnel, **only paired devices get in**, and the PIN is not accepted. A phone gets onto the tunnel's address in one of two ways:
+
+- On the venue Wi-Fi, already paired: **Settings → Phone Remote → Continue away from the venue**.
+- Anywhere: on the show computer, click **Show one-time code** and scan it.
+
+A one-time code works once, for two minutes. The pairing it creates lasts like any other (90 days unused), so a phone set up on Friday still works on Sunday. With accounts on, people sign in through the tunnel with their account instead.
+
 ## Troubleshooting
 
 | Symptom | Check |

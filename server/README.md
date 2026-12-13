@@ -65,6 +65,8 @@ All current server-config fields require a restart. The settings API distinguish
 
 `--web-root` names a renderer build (`client/.output/public`) for phone remote; the desktop app passes its own. The server serves it only while phone remote is switched on (**Settings → Phone Remote**, state in `remote-access.json` in the data directory): every non-`/api` GET falls back to its `index.html`, and nothing outside the directory is served. While phone remote is on, requests whose Host is not an IP address, `localhost`, one of this machine's names or an allowed host are refused, and a browser on another device must pair with the PIN before it can control anything. See the [README](../README.md#phone-remote) and the API reference's `/api/remote` routes.
 
+A request that came through a Cloudflare Tunnel (it carries `Cf-Connecting-Ip` or `Cf-Ray`, or its Host is the tunnel host the desktop app set with `PATCH /api/remote {tunnelHost}`) always needs a device token or an account, with or without a web Origin. The PIN is refused there; a device pairs through the tunnel with a one-time code from `POST /api/remote/handover`, redeemed at `POST /api/remote/redeem`. With phone remote off, every tunnel request is refused.
+
 Environment root lists use `;` on Windows and `:` elsewhere. In JSON, `fsRoots` is an array. `lockServerConfig` is a launch/file setting, not an API-writable field; when enabled, it blocks configuration edits even by administrators. It does not lock every other server operation.
 
 Example local-only launch configuration:
