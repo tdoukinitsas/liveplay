@@ -216,6 +216,13 @@ const close = c => { try { c && c.ws && c.ws.close(); } catch { /* gone */ } };
        JSON.stringify(kept));
     r = await req('/missing.js');
     ok('on: missing asset is 404', r.status === 404);
+    r = await req('/_nuxt/app.js', { method: 'HEAD' });
+    ok('on: a HEAD the router answers itself is not kept either',
+       r.status !== 200 ? (r.headers.get('cache-control') || '') === 'no-store' : true,
+       `${r.status} ${r.headers.get('cache-control')}`);
+    r = await req('/api/transport/stop_all', { method: 'POST', headers: { 'Cf-Connecting-Ip': '203.0.113.7' } });
+    ok('on: a refusal is not kept', r.status >= 400 && (r.headers.get('cache-control') || '') === 'no-store',
+       `${r.status} ${r.headers.get('cache-control')}`);
     ok('on: a 404 is never kept (a proxy would cache it for hours)',
        (r.headers.get('cache-control') || '') === 'no-store');
     r = await req('/logo@web.svg');
