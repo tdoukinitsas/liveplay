@@ -9,17 +9,16 @@
     <!-- Only the computer running the server (or an administrator, once
          accounts are on) may change this. A phone, or a desk connected to a
          server elsewhere, is told so rather than shown controls that 403. -->
-    <!-- A paired phone on the venue Wi-Fi, while a tunnel runs: carry on
-         at the tunnel's address with a one-time code, no PIN needed there. -->
+    <!-- A signed-in phone on the venue Wi-Fi, while a tunnel runs: the
+         address to carry on at away from it (it signs in there again). -->
     <section v-if="awayOffer" class="settings-field">
       <h4 class="settings-group-title">{{ t('tunnel.awayTitle') }}</h4>
       <p class="settings-help">{{ t('tunnel.awayHelp') }}</p>
       <div class="settings-actions">
-        <button class="settings-btn settings-btn--primary" :disabled="busy" @click="goAway">
+        <a class="settings-btn settings-btn--primary" :href="server.tunnelUrl ?? undefined">
           <span class="material-symbols-rounded">public</span>{{ t('tunnel.awayButton') }}
-        </button>
+        </a>
       </div>
-      <p v-if="awayError" class="settings-help settings-help--warn">{{ awayError }}</p>
     </section>
     <p v-if="inBrowser && server.viaTunnel" class="settings-notice settings-notice--info">
       <span class="material-symbols-rounded">public</span>
@@ -48,13 +47,13 @@
           {{ t('remote.loopbackOnly', { bind: settings.bind }) }}
         </p>
         <p v-if="server.authRequired" class="settings-help settings-help--muted">{{ t('remote.accountsOn') }}</p>
+        <p v-else-if="settings.enabled" class="settings-help settings-help--warn">{{ t('remote.accountsOff') }}</p>
       </section>
 
       <template v-if="settings.enabled">
         <!-- ==========================================================
              2. How a phone gets here: the address, as text and as a QR
-             code. The address only — the PIN is typed on the phone, so a
-             photo of this screen is not a way in.
+             code. The address only, never a credential.
              ========================================================== -->
         <h4 class="settings-group-title">{{ t('remote.groupConnect') }}</h4>
         <section class="settings-field remote-connect">
@@ -74,33 +73,6 @@
             <p v-else class="settings-help settings-help--warn">{{ t('remote.noAddress') }}</p>
             <p class="settings-help">{{ t('remote.addressHelp') }}</p>
 
-            <label class="settings-label">{{ t('remote.pin') }}</label>
-            <div class="remote-pin-row">
-              <code class="remote-pin" :class="{ 'is-hidden': !showPin }">
-                {{ showPin ? settings.pin : '•'.repeat(settings.pin.length) }}
-              </code>
-              <button class="settings-btn" :aria-pressed="showPin" @click="showPin = !showPin">
-                <span class="material-symbols-rounded">{{ showPin ? 'visibility_off' : 'visibility' }}</span>
-                {{ showPin ? t('remote.hidePin') : t('remote.showPin') }}
-              </button>
-              <button class="settings-btn" :disabled="busy" @click="rotatePin">{{ t('remote.newPin') }}</button>
-              <button class="settings-btn" :disabled="busy" @click="pinFormOpen = !pinFormOpen">{{ t('remote.setPin') }}</button>
-            </div>
-            <div v-if="pinFormOpen" class="settings-inline-form">
-              <input v-model="pinDraft" class="settings-input" type="text" inputmode="numeric"
-                     autocomplete="off" :placeholder="t('remote.pinRule')" maxlength="10"
-                     @keydown.enter="savePin" />
-              <div class="settings-actions">
-                <button class="settings-btn settings-btn--primary" :disabled="busy || !pinDraftValid" @click="savePin">
-                  {{ t('remote.savePin') }}
-                </button>
-                <button class="settings-btn" @click="pinFormOpen = false; pinDraft = ''">{{ t('users.cancel') }}</button>
-              </div>
-            </div>
-            <p class="settings-help settings-help--muted">{{ t('remote.pinHelp') }}</p>
-            <p v-if="settings.pausedFor > 0" class="settings-help settings-help--warn">
-              {{ t('remote.paused', { minutes: Math.ceil(settings.pausedFor / 60) }) }}
-            </p>
           </div>
         </section>
 
@@ -108,32 +80,7 @@
       </template>
 
       <!-- ============================================================
-           3. Paired devices. Shown while off, too: they are refused while
-           off, not forgotten, and this is where to forget them.
-           ============================================================ -->
-      <h4 class="settings-group-title">{{ t('remote.groupDevices') }}</h4>
-      <section class="settings-field">
-        <p v-if="!settings.devices.length" class="settings-help settings-help--muted">{{ t('remote.noDevices') }}</p>
-        <ul v-else class="remote-devices">
-          <li v-for="d in settings.devices" :key="d.id" class="remote-device">
-            <span class="material-symbols-rounded">smartphone</span>
-            <span class="remote-device-main">
-              <span class="remote-device-name">{{ d.name }}</span>
-              <span class="remote-device-meta">
-                {{ t('remote.lastUsed', { when: when(d.lastUsedAt) }) }}<template v-if="d.away"> · {{ t('tunnel.awayDevice') }}</template>
-              </span>
-            </span>
-            <button class="settings-btn" :disabled="busy" @click="revoke(d.id)">{{ t('remote.revoke') }}</button>
-          </li>
-        </ul>
-        <div v-if="settings.devices.length > 1" class="settings-actions">
-          <button class="settings-btn" :disabled="busy" @click="revokeAll">{{ t('remote.revokeAll') }}</button>
-        </div>
-        <p class="settings-help settings-help--muted">{{ t('remote.devicesHelp') }}</p>
-      </section>
-
-      <!-- ============================================================
-           4. Behind a reverse proxy. Rarely needed, so last.
+           3. Behind a reverse proxy. Rarely needed, so last.
            ============================================================ -->
       <h4 class="settings-group-title">{{ t('remote.groupAdvanced') }}</h4>
       <section class="settings-field">
@@ -141,11 +88,6 @@
         <textarea v-model="hostsDraft" class="settings-input settings-input--multiline" rows="3"
                   spellcheck="false" :placeholder="'liveplay.example.org'" />
         <p class="settings-help">{{ t('remote.allowedHostsHelp', { names: settings.machineNames.join(', ') || '—' }) }}</p>
-        <label class="settings-label settings-label--checkbox">
-          <input v-model="trustDraft" type="checkbox" />
-          {{ t('remote.trustProxy') }}
-        </label>
-        <p class="settings-help">{{ t('remote.trustProxyHelp') }}</p>
         <div class="settings-actions">
           <button class="settings-btn settings-btn--primary" :disabled="busy || !advancedDirty" @click="saveAdvanced">
             {{ t('remote.save') }}
@@ -171,41 +113,18 @@ const forbidden   = ref(false);
 const loadError   = ref<string | null>(null);
 const actionError = ref<string | null>(null);
 const busy        = ref(false);
-const showPin     = ref(false);
-const pinFormOpen = ref(false);
-const pinDraft    = ref('');
 const hostsDraft  = ref('');
-const trustDraft  = ref(false);
 const lanAddresses = ref<string[]>([]);
 const selectedUrl  = ref('');
 
 const inBrowser = IN_BROWSER;
 
-// ---- Away from the venue (a phone, while a tunnel runs) ---------------------
+// ---- Away from the venue (a signed-in phone, while a tunnel runs) -----------
 const awayOffer = computed(() => inBrowser && !!server.tunnelUrl && !server.viaTunnel);
-const awayError = ref<string | null>(null);
-async function goAway() {
-  busy.value = true;
-  awayError.value = null;
-  try {
-    const h = await server.requestHandover();
-    window.location.assign(h.url);
-  } catch (e: any) {
-    const msg = String(e?.message ?? e);
-    const m = /\{.*\}/.exec(msg);
-    let reason = msg;
-    if (m) { try { reason = JSON.parse(m[0]).error || msg; } catch { /* as is */ } }
-    awayError.value = reason;
-    busy.value = false;
-  }
-}
-
-const pinDraftValid = computed(() => /^\d{6,10}$/.test(pinDraft.value));
 
 function adopt(s: RemoteSettings) {
   settings.value = s;
   hostsDraft.value = s.allowedHosts.join('\n');
-  trustDraft.value = s.trustProxy;
 }
 
 async function load() {
@@ -233,25 +152,12 @@ async function act(fn: () => Promise<RemoteSettings>) {
 }
 
 const toggle   = (e: Event) => act(() => server.patchRemote({ enabled: (e.target as HTMLInputElement).checked }));
-const rotatePin = () => act(() => server.patchRemote({ pin: 'rotate' })).then(() => { showPin.value = true; });
-const savePin  = async () => {
-  if (!pinDraftValid.value) return;
-  await act(() => server.patchRemote({ pin: pinDraft.value }));
-  if (!actionError.value) { pinDraft.value = ''; pinFormOpen.value = false; }
-};
-const revoke    = (id: string) => act(() => server.revokeRemoteDevice(id));
-const revokeAll = () => {
-  if (!window.confirm(t('remote.revokeAllConfirm'))) return;
-  return act(() => server.revokeAllRemoteDevices());
-};
 
 const parsedHosts = computed(() =>
   hostsDraft.value.split(/[\s,]+/).map(h => h.trim().toLowerCase()).filter(Boolean));
-const advancedDirty = computed(() => !!settings.value && (
-  trustDraft.value !== settings.value.trustProxy ||
-  parsedHosts.value.join('\n') !== settings.value.allowedHosts.join('\n')));
-const saveAdvanced = () => act(() =>
-  server.patchRemote({ allowedHosts: parsedHosts.value, trustProxy: trustDraft.value }));
+const advancedDirty = computed(() => !!settings.value &&
+  parsedHosts.value.join('\n') !== settings.value.allowedHosts.join('\n'));
+const saveAdvanced = () => act(() => server.patchRemote({ allowedHosts: parsedHosts.value }));
 
 // ---- The address a phone opens ----------------------------------------------
 const loopbackOnly = computed(() =>
@@ -294,26 +200,22 @@ const qrPath = computed(() => {
   return d;
 });
 
-function when(unix: number): string {
-  if (!unix) return '—';
-  return new Date(unix * 1000).toLocaleString();
-}
-
 onMounted(async () => {
   void load();
-  if (inBrowser) void server.checkPairing();
+  if (inBrowser) void server.checkRemote();
   try {
     const list = await (window as any).electronAPI?.liveplayServer?.getLanAddresses?.();
     if (Array.isArray(list) && server.isLocalServer) lanAddresses.value = list.map((a: any) => a.address);
   } catch { /* not the desktop app: the server URL is offered instead */ }
 });
 
-// A phone paired, a device was revoked elsewhere, another desk flipped it.
+// Another desk flipped it, or the tunnel opened or closed.
 watch(() => server.remoteRevision, () => { if (!busy.value) void load(); });
 </script>
 
 <style lang="scss" scoped>
 .settings-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
+a.settings-btn { text-decoration: none; }
 .settings-btn {
   display: inline-flex;
   align-items: center;
@@ -367,25 +269,4 @@ watch(() => server.remoteRevision, () => { if (!busy.value) void load(); });
   word-break: break-all;
   user-select: all;
 }
-.remote-pin-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.remote-pin {
-  font-size: 22px;
-  letter-spacing: 0.25em;
-  font-variant-numeric: tabular-nums;
-  min-width: 8ch;
-  user-select: all;
-  &.is-hidden { user-select: none; }
-}
-.remote-devices { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.remote-device {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 10px;
-  border: 1px solid var(--color-border, #444);
-  border-radius: 6px;
-}
-.remote-device-main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
-.remote-device-name { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.remote-device-meta { font-size: 11px; opacity: 0.65; }
 </style>

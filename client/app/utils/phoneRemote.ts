@@ -12,27 +12,3 @@ export function pageServerBase(loc: Pick<Location, 'protocol' | 'origin' | 'path
   const dir = loc.pathname.replace(/[^/]*$/, '').replace(/\/+$/, '');
   return loc.origin + dir;
 }
-
-// A name the desktop shows in its list of paired devices. Best effort and
-// never identifying beyond what the browser already says about itself.
-export function guessDeviceName(ua: string = typeof navigator !== 'undefined' ? navigator.userAgent : ''): string {
-  const os = /iPad/.test(ua) ? 'iPad'
-    : /iPhone/.test(ua) ? 'iPhone'
-    : /Android/.test(ua) ? (/Mobile/.test(ua) ? 'Android phone' : 'Android tablet')
-    : /Macintosh/.test(ua) ? 'Mac'
-    : /Windows/.test(ua) ? 'Windows'
-    : /Linux/.test(ua) ? 'Linux' : 'Browser';
-  const browser = /Edg\//.test(ua) ? 'Edge'
-    : /Firefox\//.test(ua) ? 'Firefox'
-    : /Chrome\//.test(ua) ? 'Chrome'
-    : /Safari\//.test(ua) ? 'Safari' : '';
-  return browser ? `${browser} on ${os}` : os;
-}
-
-// The one-time hand-over code in a page address (https://host/#handover=lph1_…),
-// or null. In the fragment because a browser never sends that part to the
-// server, Cloudflare or a proxy log.
-export function takeHandoverCode(hash: string | undefined | null): string | null {
-  const m = /^#handover=(lph1_[A-Za-z0-9_-]{20,128})$/.exec(String(hash || ''));
-  return m ? m[1] : null;
-}

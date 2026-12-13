@@ -1,8 +1,8 @@
 <template>
   <!-- Phone remote away from the venue: a Cloudflare Tunnel run by the
        desktop app next to the local audio server. Who may come through it
-       is the server's rule (a paired device, never the PIN); this group only
-       starts the tunnel and hands out one-time codes onto it. -->
+       is the server's rule (an account, and nothing at all while accounts
+       are off); this group starts the tunnel and shows its address. -->
   <h4 class="settings-group-title">{{ t('tunnel.group') }}</h4>
   <section class="settings-field">
     <p class="settings-help">{{ t('tunnel.intro') }}</p>
@@ -54,39 +54,35 @@
       <p v-if="snap.status === 'online' && snap.serverSynced === false && !syncedByUs" class="settings-help settings-help--warn">
         {{ t('tunnel.notSynced') }}
       </p>
+      <!-- The internet is served only with accounts (the server's rule).
+           Say so before it is started, not after a phone hits a wall. -->
+      <p v-if="!accountsOn" class="settings-help settings-help--warn" role="alert">
+        {{ snap.config.enabled ? t('tunnel.needsAccountsRunning') : t('tunnel.needsAccounts') }}
+        <button class="settings-link" type="button" @click="openAccounts">{{ t('tunnel.openAccounts') }}</button>
+      </p>
       <div class="settings-actions">
-        <button v-if="!snap.config.enabled" class="settings-btn settings-btn--primary" :disabled="busy" @click="start">
+        <button v-if="!snap.config.enabled" class="settings-btn settings-btn--primary"
+                :disabled="busy || !accountsOn" @click="start">
           <span class="material-symbols-rounded">public</span>{{ t('tunnel.start') }}
         </button>
         <button v-else class="settings-btn" :disabled="busy" @click="stop">
           <span class="material-symbols-rounded">public_off</span>{{ t('tunnel.stop') }}
         </button>
-        <button v-if="snap.status === 'online'" class="settings-btn" :disabled="busy || accountsOn" @click="newCode">
-          <span class="material-symbols-rounded">qr_code_2</span>{{ t('tunnel.showCode') }}
-        </button>
       </div>
       <p v-if="snap.config.enabled" class="settings-help settings-help--muted">{{ t('tunnel.runningHelp') }}</p>
-      <p v-if="accountsOn" class="settings-help settings-help--muted">{{ t('tunnel.accountsOn') }}</p>
 
-      <!-- A one-time code onto the tunnel, for a phone that has never been on
-           the venue Wi-Fi. Works once, for two minutes; the pairing it makes
-           lasts like any other. -->
-      <div v-if="code && snap.status === 'online'" class="remote-connect tunnel-code">
-        <div v-if="secondsLeft > 0" class="remote-qr">
-          <svg :viewBox="`0 0 ${codeQr.size} ${codeQr.size}`" shape-rendering="crispEdges" role="img"
-               :aria-label="t('tunnel.codeLabel')">
-            <rect :width="codeQr.size" :height="codeQr.size" fill="#fff" />
-            <path :d="codeQr.path" fill="#000" />
+      <!-- The address as a QR code: the address only, never a credential.
+           A phone that scans it signs in with its account there. -->
+      <div v-if="snap.status === 'online' && snap.url && accountsOn" class="remote-connect tunnel-code">
+        <div class="remote-qr">
+          <svg :viewBox="`0 0 ${urlQr.size} ${urlQr.size}`" shape-rendering="crispEdges" role="img"
+               :aria-label="t('remote.qrLabel', { url: snap.url })">
+            <rect :width="urlQr.size" :height="urlQr.size" fill="#fff" />
+            <path :d="urlQr.path" fill="#000" />
           </svg>
         </div>
         <div class="remote-connect-text">
-          <p v-if="secondsLeft > 0" class="tunnel-countdown">{{ countdown }}</p>
-          <p v-else class="settings-help settings-help--warn">{{ t('tunnel.codeExpired') }}</p>
-          <p class="settings-help">{{ t('tunnel.codeHelp') }}</p>
-          <div class="settings-actions">
-            <button class="settings-btn" :disabled="busy" @click="newCode">{{ t('tunnel.newCode') }}</button>
-            <button class="settings-btn" @click="hideCode">{{ t('tunnel.hideCode') }}</button>
-          </div>
+          <p class="settings-help">{{ t('tunnel.qrHelp') }}</p>
         </div>
       </div>
 
@@ -96,7 +92,7 @@
 </template>
 
 <script setup lang="ts">
-import type { RemoteSettings, RemoteHandover } from '~/composables/useLiveplayServer';
+import type { RemoteSettings } from '~/composables/useLiveplayServer';
 import { qrSvg } from '~/utils/qrSvg';
 
 const props = defineProps<{ settings: RemoteSettings }>();
@@ -159,7 +155,9 @@ const saveNamed   = async () => {
 };
 const forgetToken = () => call(() => bridge.setConfig({ token: '' }));
 const start       = () => call(() => bridge.start());
-const stop        = () => { hideCode(); return call(() => bridge.stop()); };
+const stop        = () => call(() => bridge.stop());
+const { open: openSettings } = useSettingsPage();
+const openAccounts = () => openSettings('users');
 
 // ---- What the status line says ------------------------------------------------
 const REASONS = ['remoteMode', 'namedIncomplete', 'unverified', 'unsupported', 'download',
@@ -205,45 +203,8 @@ watch(() => [snap.value?.status, snap.value?.host, snap.value?.serverSynced, pro
   } catch { syncedByUs.value = false; }
 });
 
-// ---- One-time code --------------------------------------------------------------
-const code        = ref<RemoteHandover | null>(null);
-const expiresAt   = ref(0);
-const now         = ref(Date.now());
-let tick: ReturnType<typeof setInterval> | null = null;
-const secondsLeft = computed(() => Math.max(0, Math.ceil((expiresAt.value - now.value) / 1000)));
-const countdown   = computed(() => {
-  const s = secondsLeft.value;
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-});
-const codeQr = computed(() => qrSvg(code.value?.url ?? ''));
-
-async function newCode() {
-  busy.value = true;
-  error.value = null;
-  try {
-    const h = await server.requestHandover();
-    code.value = h;
-    expiresAt.value = Date.now() + h.expiresIn * 1000;
-    now.value = Date.now();
-    if (!tick) tick = setInterval(() => { now.value = Date.now(); }, 1000);
-  } catch (e: any) {
-    error.value = serverReason(e);
-  } finally {
-    busy.value = false;
-  }
-}
-function hideCode() {
-  code.value = null;
-  if (tick) { clearInterval(tick); tick = null; }
-}
-
-// The server's own words from a rest() error ("409 Conflict — {"error":"…"}").
-function serverReason(e: any): string {
-  const msg = String(e?.message ?? e);
-  const m = /\{.*\}/.exec(msg);
-  if (m) { try { return JSON.parse(m[0]).error || msg; } catch { /* as is */ } }
-  return msg;
-}
+// ---- The address as a QR code -------------------------------------------------
+const urlQr = computed(() => qrSvg(snap.value?.url ?? ''));
 
 let unsubscribe: (() => void) | null = null;
 onMounted(async () => {
@@ -253,7 +214,6 @@ onMounted(async () => {
 });
 onBeforeUnmount(() => {
   unsubscribe?.();
-  hideCode();
 });
 </script>
 
@@ -313,9 +273,13 @@ onBeforeUnmount(() => {
   background: #fff;
   svg { display: block; width: 100%; height: 100%; }
 }
-.tunnel-countdown {
-  font-size: 28px;
-  font-variant-numeric: tabular-nums;
-  margin: 0 0 4px;
+.settings-link {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+  font: inherit;
 }
 </style>
