@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu, protocol, screen } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, protocol, screen, safeStorage, powerSaveBlocker } = require('electron');
 const { autoUpdater } = require('electron-updater');
 const path = require('path');
 const fs = require('fs');
@@ -912,6 +912,58 @@ ipcMain.handle('liveplay-server:ensure-running', async () => {
   }
   return { ok: false, port: cfg.localPort, error: 'server did not become healthy within 10s' };
 });
+
+// ===========================================================================
+// Phone remote away from the venue — a Cloudflare Tunnel to the local audio
+// server (electron/tunnel.js). Who may come through it is the server's call;
+// this only runs cloudflared and reports its state to the renderer.
+// ===========================================================================
+const { TunnelManager } = require('./tunnel');
+let tunnel = null;
+
+function tunnelManager() {
+  if (tunnel) return tunnel;
+  let release = null;
+  try { release = require('./cloudflared-release.json'); } catch { /* no pin: start() reports it */ }
+  tunnel = new TunnelManager({
+    dir: app.getPath('userData'),
+    release,
+    safeStorage,
+    powerSaveBlocker,
+    getServer: () => {
+      const cfg = readLiveplayConfig();
+      return { local: cfg.mode === 'local', port: liveplayServerPort || cfg.localPort };
+    },
+  });
+  tunnel.on('status', (snap) => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('liveplay-tunnel:status', snap);
+  });
+  return tunnel;
+}
+
+// Errors go back as { error } rather than a rejected invoke, so the renderer
+// can show the message as it is.
+const tunnelCall = (fn) => async (_e, arg) => {
+  try { return await fn(tunnelManager(), arg); }
+  catch (e) { return { error: String(e && e.message || e) }; }
+};
+ipcMain.handle('liveplay-tunnel:get',        tunnelCall((t) => t.snapshot()));
+ipcMain.handle('liveplay-tunnel:set-config', tunnelCall((t, cfg) => t.setConfig(cfg && typeof cfg === 'object' ? cfg : {})));
+ipcMain.handle('liveplay-tunnel:start',      tunnelCall((t) => t.start()));
+ipcMain.handle('liveplay-tunnel:stop',       tunnelCall((t) => t.stop()));
+
+// cloudflared is a child of the app, unlike the audio server: it ends when
+// LivePlay quits (the server is told the address is gone) and comes back at
+// the next start if it was on.
+let tunnelShutDown = false;
+app.on('will-quit', (event) => {
+  if (tunnelShutDown || !tunnel) return;
+  event.preventDefault();
+  tunnelShutDown = true;
+  const done = () => app.quit();
+  Promise.race([tunnel.shutdown(), new Promise((r) => setTimeout(r, 4000))]).then(done, done);
+});
+process.on('exit', () => { if (tunnel) tunnel.killNow(); });
 
 // ===========================================================================
 // LAN auto-discovery — listen for the C++ server's UDP beacon and surface
@@ -2537,6 +2589,7 @@ const menuTranslations = Object.entries(localeFiles).reduce((acc, [code, data]) 
     newProject: data.menu.newProject,
     openProject: data.menu.openProject,
     openRecent: data.menu.openRecent || 'Open Recent',
+    edit: data.menu.edit || 'Edit',
     clearRecentProjects: data.menu.clearRecentProjects || 'Clear Recently Opened',
     noRecentProjects: data.menu.noRecentProjects || 'No Recent Projects',
     saveProject: data.menu.saveProject,
@@ -2692,6 +2745,26 @@ function createMenu(locale = 'en', isDev = false) {
             app.quit();
           }
         }
+      ]
+    },
+    // Cut, copy, paste and select-all in text fields. On macOS these keys
+    // reach a field only through an Edit menu: without one, nothing can be
+    // pasted anywhere in the app (a tunnel token, a server address). The page
+    // sees each key first, so the workspace's own Cmd+A/C/V on cues, which
+    // calls preventDefault, keeps working; in a field it leaves the key here.
+    {
+      label: t.edit,
+      submenu: [
+        { role: 'undo' },
+        { role: 'redo' },
+        { type: 'separator' },
+        { role: 'cut' },
+        { role: 'copy' },
+        { role: 'paste' },
+        ...(process.platform === 'darwin' ? [{ role: 'pasteAndMatchStyle' }] : []),
+        { role: 'delete' },
+        { type: 'separator' },
+        { role: 'selectAll' },
       ]
     },
     {
@@ -3952,6 +4025,10 @@ if (!gotTheLock) {
     try { startDiscoveryListener(); } catch (e) { console.warn('[liveplay-discovery]', e); }
 
     createWindow();
+
+    // Bring the phone-remote tunnel back if it was on. It waits for the audio
+    // server to answer, so it is fine that the server may start later.
+    try { tunnelManager().autostart(); } catch (e) { console.warn('[tunnel]', e); }
 
     // NOTE: a file opened before the app was ready (cold start) is delivered
     // via the pull path — the renderer calls `get-pending-open-file` on mount

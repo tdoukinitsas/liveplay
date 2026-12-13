@@ -12,19 +12,3 @@ export function pageServerBase(loc: Pick<Location, 'protocol' | 'origin' | 'path
   const dir = loc.pathname.replace(/[^/]*$/, '').replace(/\/+$/, '');
   return loc.origin + dir;
 }
-
-// A name the desktop shows in its list of paired devices. Best effort and
-// never identifying beyond what the browser already says about itself.
-export function guessDeviceName(ua: string = typeof navigator !== 'undefined' ? navigator.userAgent : ''): string {
-  const os = /iPad/.test(ua) ? 'iPad'
-    : /iPhone/.test(ua) ? 'iPhone'
-    : /Android/.test(ua) ? (/Mobile/.test(ua) ? 'Android phone' : 'Android tablet')
-    : /Macintosh/.test(ua) ? 'Mac'
-    : /Windows/.test(ua) ? 'Windows'
-    : /Linux/.test(ua) ? 'Linux' : 'Browser';
-  const browser = /Edg\//.test(ua) ? 'Edge'
-    : /Firefox\//.test(ua) ? 'Firefox'
-    : /Chrome\//.test(ua) ? 'Chrome'
-    : /Safari\//.test(ua) ? 'Safari' : '';
-  return browser ? `${browser} on ${os}` : os;
-}

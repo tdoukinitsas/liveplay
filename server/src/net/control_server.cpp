@@ -222,9 +222,12 @@ struct ControlServer::Impl {
         std::string   credential;
         bool          auth_rejected = false;
         bool          close_requested = false;
-        // A paired phone (remote access, accounts off): checked on every tick
-        // so revoking it, or switching remote access off, closes its socket.
-        std::string   device_id;
+        // Phone remote: how this socket got in, checked on every tick so
+        // switching phone remote off (or accounts off, for the tunnel)
+        // closes it. remote_browser: a web page on another device, admitted
+        // because phone remote was on. via_tunnel: came through the tunnel.
+        bool          remote_browser = false;
+        bool          via_tunnel     = false;
 
         // ---- User tier, persistent half (U4) ------------------------------
         // The meter display unit this operator's stored profile asks for, or
@@ -248,10 +251,10 @@ struct ControlServer::Impl {
     struct WebSocketAuth {
         core::UserStore::Principal principal;
         std::string credential;
-        // A paired device rather than an account: no principal, only the
-        // device the socket must stay tied to.
+        // No account (accounts off): nobody to be, so no principal.
         bool        has_principal = true;
-        std::string device_id;
+        bool        remote_browser = false;
+        bool        via_tunnel     = false;
     };
     std::unordered_map<crow::websocket::connection*, ClientSession> ws_clients;
 
@@ -267,11 +270,15 @@ struct ControlServer::Impl {
         if (it == ws_clients.end()) return false;
         auto& s = it->second;
         if (s.auth_rejected) return false;
-        if (!s.device_id.empty() && !remote.device_active(s.device_id)) {
+        if ((s.remote_browser || s.via_tunnel) && !remote.enabled()) {
             s.auth_rejected = true;
             return false;
         }
-        if (!users.auth_required()) return true;
+        if (!users.auth_required()) {
+            if (!s.via_tunnel) return true;
+            s.auth_rejected = true;   // the tunnel never runs open
+            return false;
+        }
         if (!s.credential.empty() && users.verify_token(s.credential)) return true;
         s.auth_rejected = true;
         return false;
@@ -440,15 +447,18 @@ bool ws_origin_allowed(const std::string& origin) {
 // disqualifies it: a phone behind a local proxy is not "this machine".
 bool request_is_local(const crow::request& req) {
     if (!core::is_loopback_ip(req.remote_ip_address)) return false;
-    for (const char* h : {"X-Forwarded-For", "X-Forwarded-Host", "X-Real-IP", "Forwarded"})
+    // Cf-*: Cloudflare's edge sets them on everything cloudflared relays, so
+    // a tunnel request is never "this machine" whatever else cloudflared sends.
+    for (const char* h : {"X-Forwarded-For", "X-Forwarded-Host", "X-Real-IP", "Forwarded",
+                          "Cf-Connecting-Ip", "Cf-Ray"})
         if (!req.get_header_value(h).empty()) return false;
     return true;
 }
 
 // Local AND addressed by a loopback name. The second half is the one shape a
 // DNS-rebinding page cannot produce: its requests name the attacker's host.
-// Required for reading or changing the remote access settings (the PIN is in
-// them) while accounts are off.
+// Required for reading or changing the remote access settings while accounts
+// are off.
 bool request_is_this_machine(const crow::request& req) {
     return request_is_local(req) && core::is_loopback_host(req.get_header_value("Host"));
 }
@@ -461,9 +471,20 @@ bool remote_gate_applies(const crow::request& req) {
     return core::is_web_origin(req.get_header_value("Origin")) && !request_is_local(req);
 }
 
-std::int64_t unix_now() {
-    return std::chrono::duration_cast<std::chrono::seconds>(
-        std::chrono::system_clock::now().time_since_epoch()).count();
+// Came through the Cloudflare tunnel (core::is_tunnel_request). Such a request
+// needs an account whatever it is — on the internet, "not a browser" is no
+// reason to let anybody in — and is served only while remote access is on.
+bool request_via_tunnel(const crow::request& req, const core::RemoteAccess& remote) {
+    return core::is_tunnel_request(req.get_header_value("Cf-Connecting-Ip"),
+                                   req.get_header_value("Cf-Ray"),
+                                   req.get_header_value("Host"), remote.tunnel_host());
+}
+
+// The key a failed sign-in is throttled under (core::throttle_key): through
+// the tunnel, the visitor Cloudflare's edge names rather than cloudflared's
+// loopback address, which every tunnel request shares with this desk.
+std::string login_key(const crow::request& req) {
+    return core::throttle_key(req.remote_ip_address, req.get_header_value("Cf-Connecting-Ip"));
 }
 
 // ---------------------------------------------------------------------------
@@ -966,11 +987,10 @@ static AuthGuard::Access access_for(std::string_view path) {
     // exemption is a stated decision rather than a gap someone finds later.
     if (path == "/ws")              return AuthGuard::Access::Public;
 
-    // Phone remote: "may this browser pair, and is it paired?" and the pairing
-    // door itself, which carries its own throttle. The rest of /api/remote is
-    // the Server tier (it holds the PIN) and falls under the rule below.
+    // Phone remote: "is it on, and does this address need an account?" —
+    // what the sign-in page asks before it holds anything. The rest of
+    // /api/remote is the Server tier and falls under the rule below.
     if (path == "/api/remote/status") return AuthGuard::Access::Public;
-    if (path == "/api/remote/pair")   return AuthGuard::Access::Public;
     if (path.rfind("/api/remote", 0) == 0) return AuthGuard::Access::Admin;
 
     // The renderer's own files (served only while remote access is on). They
@@ -1136,8 +1156,19 @@ void AuthGuard::before_handle(crow::request& req, crow::response& res, context& 
     // does not answer to is refused whatever it asks for, public routes and
     // the UI included. That is a DNS-rebinding page, not a phone.
     const bool remote_on = remote && remote->enabled();
+    // Through the tunnel, nothing at all while remote access is off: the
+    // tunnel exists for phone remote, and the open posture below must never
+    // reach the internet.
+    const bool tunnel = remote && request_via_tunnel(req, *remote);
+    if (tunnel && !remote_on) {
+        Logger::warn("{} {} refused: came through the tunnel while phone remote is off",
+                     crow::method_name(req.method), req.url);
+        res = json_err(403, "remote access is off");
+        res.end();
+        return;
+    }
     if (remote_on &&
-        !core::host_allowed(req.get_header_value("Host"), machine_names, remote->allowed_hosts())) {
+        !core::host_allowed(req.get_header_value("Host"), machine_names, remote->answer_hosts())) {
         Logger::warn("{} {} refused from {}: host '{}' is not one this server answers to",
                      crow::method_name(req.method), req.url, req.remote_ip_address,
                      req.get_header_value("Host"));
@@ -1153,28 +1184,30 @@ void AuthGuard::before_handle(crow::request& req, crow::response& res, context& 
     // accounts configured there is no one to be, so every request is admitted
     // and ctx stays anonymous. main.cpp says so at boot.
     //
-    // With one exception, phone remote: while it is on, a web page on another
-    // device must present a paired device token. ctx stays anonymous either
-    // way (the token is a pass, not an identity), so nothing downstream
-    // behaves differently for a paired phone than for any other client.
+    // Two exceptions, both phone remote:
+    //  * the tunnel. The open posture never reaches the internet: without
+    //    accounts there is nobody a stranger could be told apart from, so the
+    //    tunnel serves the sign-in page and the public routes above (which let
+    //    the page say why) and nothing else.
+    //  * a web page on another device while phone remote is on. It runs the
+    //    show; it does not browse the disk, manage accounts or tokens, or
+    //    change the server — the same line an API token stops at, plus the
+    //    Server tier that is otherwise open while accounts are off.
     if (!users->auth_required()) {
-        if (!remote_on || !remote_gate_applies(req)) return;
-        const std::string auth = req.get_header_value("Authorization");
-        std::optional<core::RemoteAccess::Device> device;
-        if (auth.rfind("Bearer ", 0) == 0) device = remote->verify(auth.substr(7), unix_now());
-        if (!device) {
-            res = json_err(401, "pair this device first");
-            res.add_header("WWW-Authenticate", "Bearer");
+        if (tunnel) {
+            Logger::warn("{} {} refused: came through the tunnel, and accounts are off",
+                         crow::method_name(req.method), req.url);
+            res = json_err(403, "the internet address works only with accounts: "
+                                "set up an account on the LivePlay computer first");
             res.end();
             return;
         }
-        // A phone runs the show. It does not browse the disk, manage accounts
-        // or tokens, or change the server — the same line an API token stops
-        // at, plus the Server tier that is otherwise open while accounts are off.
+        if (!remote_on || !remote_gate_applies(req)) return;
         if (need == Access::Admin || api_token_forbidden(req.url)) {
-            Logger::warn("{} {} refused: paired device '{}' may not reach this",
-                         crow::method_name(req.method), req.url, device->name);
-            res = json_err(403, "a paired device can run the show, but cannot change "
+            Logger::warn("{} {} refused from {}: a browser on the network may not reach "
+                         "this while accounts are off",
+                         crow::method_name(req.method), req.url, req.remote_ip_address);
+            res = json_err(403, "a phone or tablet can run the show, but cannot change "
                                 "server settings, manage accounts or access files");
             res.end();
         }
@@ -1277,7 +1310,7 @@ ControlServer::ControlServer(audio::AudioEngine& engine,
     guard.remote        = &impl_->remote;
     guard.machine_names = impl_->machine_names;
     if (impl_->remote.enabled())
-        Logger::info("Phone remote is ON: browsers on the network must pair with the PIN{}",
+        Logger::info("Phone remote is ON: browsers on the network can run the show{}",
                      cfg_.web_root.empty() ? " (no --web-root, so no UI is served)" : "");
 }
 
@@ -2688,7 +2721,7 @@ void ControlServer::install_routes() {
                     return json_err(400, "an administrator's name and password "
                                          "are required to change this");
 
-                if (const int wait = login_block_remaining(req.remote_ip_address); wait > 0) {
+                if (const int wait = login_block_remaining(login_key(req)); wait > 0) {
                     auto r = json_err(429, "too many failed attempts — wait and try again");
                     r.add_header("Retry-After", std::to_string(wait));
                     return r;
@@ -2696,7 +2729,7 @@ void ControlServer::install_routes() {
 
                 const auto principal = users_.authenticate(name, pass);
                 if (!principal) {
-                    login_note_failure(req.remote_ip_address);
+                    login_note_failure(login_key(req));
                     Logger::warn("Auth posture change refused for '{}' from {} "
                                  "(bad credentials)", name, req.remote_ip_address);
                     return json_err(401, "incorrect user name or password");
@@ -2704,12 +2737,12 @@ void ControlServer::install_routes() {
                 if (!principal->is_admin()) {
                     // Counted as a failure as well: the throttle exists to slow
                     // guessing, and an operator account is still a valid guess.
-                    login_note_failure(req.remote_ip_address);
+                    login_note_failure(login_key(req));
                     Logger::warn("Auth posture change refused for '{}' from {} "
                                  "(not an administrator)", name, req.remote_ip_address);
                     return json_err(403, "only an administrator can turn login on or off");
                 }
-                login_note_success(req.remote_ip_address);
+                login_note_success(login_key(req));
 
                 using R = core::UserStore::Result;
                 const auto r = users_.set_auth_required(required);
@@ -2741,7 +2774,7 @@ void ControlServer::install_routes() {
                 if (!users_.auth_required())
                     return json_err(409, "this server has no accounts, so login is off");
 
-                if (const int wait = login_block_remaining(req.remote_ip_address); wait > 0) {
+                if (const int wait = login_block_remaining(login_key(req)); wait > 0) {
                     auto r = json_err(429, "too many failed attempts — wait and try again");
                     r.add_header("Retry-After", std::to_string(wait));
                     return r;
@@ -2749,7 +2782,7 @@ void ControlServer::install_routes() {
 
                 const auto principal = users_.authenticate(name, pass);
                 if (!principal) {
-                    login_note_failure(req.remote_ip_address);
+                    login_note_failure(login_key(req));
                     // One message for a wrong name and a wrong password.
                     // Distinguishing them would hand out the account list one
                     // guess at a time, and authenticate() already spends the
@@ -2758,7 +2791,7 @@ void ControlServer::install_routes() {
                     Logger::warn("Login failed for '{}' from {}", name, req.remote_ip_address);
                     return json_err(401, "incorrect user name or password");
                 }
-                login_note_success(req.remote_ip_address);
+                login_note_success(login_key(req));
 
                 const std::string token = users_.mint_token(*principal);
                 if (token.empty()) return json_err(500, "could not issue a token");
@@ -2885,105 +2918,57 @@ void ControlServer::install_routes() {
     // for — a route added later is protected without anyone remembering.
     // ---- Phone remote (see core/remote_access.hpp) -------------------------
     //
-    // Two public routes a phone needs before it holds anything (status, pair)
-    // and the settings the desktop shows. The settings carry the PIN, so while
-    // accounts are off they answer only this machine addressed by a loopback
-    // name (request_is_this_machine); with accounts on, AuthGuard already
-    // requires an administrator (access_for).
+    // One public route a phone asks before it holds anything (status), and the
+    // settings the desktop shows. While accounts are off the settings answer
+    // only this machine addressed by a loopback name (request_is_this_machine);
+    // with accounts on, AuthGuard already requires an administrator
+    // (access_for).
     const auto remote_settings_json = [this] {
-        json devices = json::array();
-        for (const auto& d : impl_->remote.devices()) {
-            devices.push_back({{"id", d.id}, {"name", d.name},
-                               {"createdAt", d.created_at}, {"lastUsedAt", d.last_used_at}});
-        }
         return json{
             {"enabled",      impl_->remote.enabled()},
-            {"pin",          impl_->remote.pin()},
-            {"trustProxy",   impl_->remote.trust_proxy()},
             {"allowedHosts", impl_->remote.allowed_hosts()},
+            {"tunnelHost",   impl_->remote.tunnel_host()},
             {"machineNames", impl_->machine_names},
             {"port",         cfg_.port},
             {"bind",         cfg_.bind_address},
             {"servesUi",     !cfg_.web_root.empty()},
-            {"pausedFor",    impl_->remote.pause_remaining(std::chrono::steady_clock::now())},
-            {"devices",      devices},
+            // The tunnel is served only with accounts (AuthGuard).
+            {"authRequired", users_.auth_required()},
         };
     };
     const auto may_manage_remote = [this](const crow::request& req) {
         return users_.auth_required() || request_is_this_machine(req);
     };
     const auto remote_changed = [this] {
-        // No secrets: whoever manages it re-reads GET /api/remote.
         broadcast_doc_patch(json{{"type", "doc_patch"}, {"op", "remote_changed"},
                                  {"enabled", impl_->remote.enabled()}});
     };
 
     CROW_ROUTE(app, "/api/remote/status").methods(crow::HTTPMethod::Get)
         ([this](const crow::request& req){
-            const bool enabled = impl_->remote.enabled();
-            bool paired = false;
-            const std::string auth = req.get_header_value("Authorization");
-            if (enabled && auth.rfind("Bearer ", 0) == 0)
-                paired = impl_->remote.verify(auth.substr(7), unix_now()).has_value();
+            const bool enabled  = impl_->remote.enabled();
             const bool accounts = users_.auth_required();
-            return json_ok(json{
-                {"enabled",         enabled},
-                {"paired",          paired},
-                // With accounts on, an account sign-in is the credential and
-                // the PIN is not used. This machine never needs one.
-                {"pairingRequired", enabled && !accounts && !paired && !request_is_local(req)},
-                {"pinLength",       enabled ? impl_->remote.pin().size() : 0},
-            });
-        });
-
-    CROW_ROUTE(app, "/api/remote/pair").methods(crow::HTTPMethod::Post)
-        ([this, remote_changed](const crow::request& req){
-            if (!impl_->remote.enabled()) return json_err(403, "remote access is off");
-            if (users_.auth_required())
-                return json_err(409, "this server uses accounts: sign in instead");
-            json body;
-            try { body = json::parse(req.body); } catch (...) { return json_err(400, "expected JSON"); }
-            if (!body.is_object() || !body.contains("pin") || !body["pin"].is_string())
-                return json_err(400, "expected {\"pin\": \"…\"}");
-            const std::string pin  = body["pin"].get<std::string>();
-            const std::string name = body.value("deviceName", std::string{});
-            if (pin.size() > 32 || name.size() > 256) return json_err(400, "too long");
-
-            const std::string key = core::client_key(req.remote_ip_address,
-                                                     req.get_header_value("X-Forwarded-For"),
-                                                     impl_->remote.trust_proxy());
-            const auto r = impl_->remote.pair(pin, name, key,
-                                              std::chrono::steady_clock::now(), unix_now());
-            using S = core::RemoteAccess::PairStatus;
-            switch (r.status) {
-                case S::Disabled:
-                    return json_err(403, "remote access is off");
-                case S::Locked: {
-                    Logger::warn("Phone remote: pairing from {} refused, locked for {} s",
-                                 key, r.retry_after);
-                    crow::response res{429, json({{"error", "too many wrong PINs"},
-                                                  {"retryAfter", r.retry_after}}).dump()};
-                    res.add_header("Content-Type", "application/json");
-                    res.add_header("Retry-After", std::to_string(r.retry_after));
-                    return res;
-                }
-                case S::WrongPin: {
-                    Logger::warn("Phone remote: wrong PIN from {}", key);
-                    crow::response res{401, json({{"error", "wrong PIN"},
-                                                  {"retryAfter", r.retry_after}}).dump()};
-                    res.add_header("Content-Type", "application/json");
-                    if (r.retry_after > 0)
-                        res.add_header("Retry-After", std::to_string(r.retry_after));
-                    return res;
-                }
-                case S::Ok: break;
+            const bool tunnel   = request_via_tunnel(req, impl_->remote);
+            const std::string tunnel_host = impl_->remote.tunnel_host();
+            json out{
+                {"enabled",      enabled},
+                // Through the tunnel without accounts nothing but this and the
+                // sign-in page is served; the page says why.
+                {"viaTunnel",    tunnel},
+                {"authRequired", accounts},
+            };
+            // Where the tunnel is, for a phone about to leave the venue. Only
+            // while it can be used (accounts on), and only to somebody signed
+            // in or this machine: the address of a door on the internet is
+            // not for everyone on the Wi-Fi.
+            if (enabled && accounts && !tunnel_host.empty()) {
+                bool signed_in = request_is_local(req);
+                const std::string auth = req.get_header_value("Authorization");
+                if (!signed_in && auth.rfind("Bearer ", 0) == 0)
+                    signed_in = users_.verify_token(auth.substr(7)).has_value();
+                if (signed_in) out["tunnelUrl"] = "https://" + tunnel_host;
             }
-            Logger::success("Phone remote: paired '{}' from {}", r.device.name, key);
-            remote_changed();
-            return json_ok(json{
-                {"token",  r.token},
-                {"device", {{"id", r.device.id}, {"name", r.device.name}}},
-            });
+            return json_ok(out);
         });
 
     CROW_ROUTE(app, "/api/remote").methods(crow::HTTPMethod::Get)
@@ -3004,22 +2989,23 @@ void ControlServer::install_routes() {
             if (!body.is_object()) return json_err(400, "expected an object");
 
             // Validate everything before changing anything.
-            std::optional<bool> enabled, trust;
-            std::optional<std::string> pin;
+            std::optional<bool> enabled;
             std::optional<std::vector<std::string>> hosts;
+            std::optional<std::string> tunnel_host;
+            if (body.contains("tunnelHost")) {
+                // Set by the desktop app when its tunnel is up, cleared when
+                // it goes down. A name, never an address: a tunnel has one.
+                const auto& v = body["tunnelHost"];
+                if (v.is_null()) tunnel_host = std::string{};
+                else if (v.is_string()) tunnel_host = v.get<std::string>();
+                else return json_err(400, "tunnelHost: expected a string or null");
+                const std::string c = core::host_without_port(*tunnel_host);
+                if (!tunnel_host->empty() && (c.empty() || c.size() > 253 || core::is_ip_literal(c)))
+                    return json_err(400, "tunnelHost: expected a host name");
+            }
             if (body.contains("enabled")) {
                 if (!body["enabled"].is_boolean()) return json_err(400, "enabled: expected a boolean");
                 enabled = body["enabled"].get<bool>();
-            }
-            if (body.contains("trustProxy")) {
-                if (!body["trustProxy"].is_boolean()) return json_err(400, "trustProxy: expected a boolean");
-                trust = body["trustProxy"].get<bool>();
-            }
-            if (body.contains("pin")) {
-                if (!body["pin"].is_string()) return json_err(400, "pin: expected a string");
-                pin = body["pin"].get<std::string>();
-                if (*pin != "rotate" && !core::RemoteAccess::valid_pin(*pin))
-                    return json_err(400, "pin: 6 to 10 digits, or \"rotate\"");
             }
             if (body.contains("allowedHosts")) {
                 if (!body["allowedHosts"].is_array()) return json_err(400, "allowedHosts: expected an array");
@@ -3033,10 +3019,8 @@ void ControlServer::install_routes() {
 
             using R = core::RemoteAccess::Result;
             R r = R::Ok;
-            if (pin && *pin == "rotate") r = impl_->remote.rotate_pin();
-            else if (pin)               r = impl_->remote.set_pin(*pin);
-            if (r == R::Ok && hosts)    r = impl_->remote.set_allowed_hosts(*hosts);
-            if (r == R::Ok && trust)    r = impl_->remote.set_trust_proxy(*trust);
+            if (hosts)                  r = impl_->remote.set_allowed_hosts(*hosts);
+            if (r == R::Ok && tunnel_host) r = impl_->remote.set_tunnel_host(*tunnel_host);
             if (r == R::Ok && enabled)  r = impl_->remote.set_enabled(*enabled);
             if (r == R::IoError) return json_err(500, "could not write remote-access.json");
             if (r != R::Ok)      return json_err(400, "invalid value");
@@ -3044,30 +3028,9 @@ void ControlServer::install_routes() {
             if (enabled)
                 Logger::info("Phone remote switched {} from {}", *enabled ? "ON" : "OFF",
                              req.remote_ip_address);
-            if (pin) Logger::info("Phone remote: PIN changed");
-            remote_changed();
-            return json_ok(remote_settings_json());
-        });
-
-    CROW_ROUTE(app, "/api/remote/devices/<string>").methods(crow::HTTPMethod::Delete)
-        ([may_manage_remote, remote_settings_json, remote_changed, this]
-         (const crow::request& req, const std::string& id){
-            if (!may_manage_remote(req))
-                return json_err(403, "phone remote can only be set up on the computer "
-                                     "running the server");
-            if (!impl_->remote.revoke(id)) return json_err(404, "no such device");
-            Logger::info("Phone remote: device {} signed out", id);
-            remote_changed();
-            return json_ok(remote_settings_json());
-        });
-
-    CROW_ROUTE(app, "/api/remote/devices").methods(crow::HTTPMethod::Delete)
-        ([may_manage_remote, remote_settings_json, remote_changed, this](const crow::request& req){
-            if (!may_manage_remote(req))
-                return json_err(403, "phone remote can only be set up on the computer "
-                                     "running the server");
-            const auto n = impl_->remote.revoke_all();
-            Logger::info("Phone remote: {} device(s) signed out", n);
+            if (tunnel_host)
+                Logger::info("Phone remote: tunnel {}", tunnel_host->empty()
+                             ? std::string{"closed"} : "at https://" + impl_->remote.tunnel_host());
             remote_changed();
             return json_ok(remote_settings_json());
         });
@@ -3585,7 +3548,7 @@ void ControlServer::install_routes() {
                 if (pass.empty())
                     return json_err(400, "your password is required to issue a token");
 
-                if (const int wait = login_block_remaining(req.remote_ip_address); wait > 0) {
+                if (const int wait = login_block_remaining(login_key(req)); wait > 0) {
                     auto r = json_err(429, "too many failed attempts — wait and try again");
                     r.add_header("Retry-After", std::to_string(wait));
                     return r;
@@ -3593,12 +3556,12 @@ void ControlServer::install_routes() {
                 // The caller's OWN password, taken from the session's name — an
                 // administrator confirming who they are, not naming somebody.
                 if (!users_.authenticate(ctx.principal.name, pass)) {
-                    login_note_failure(req.remote_ip_address);
+                    login_note_failure(login_key(req));
                     Logger::warn("API token refused for '{}' from {} (bad password)",
                                  ctx.principal.name, req.remote_ip_address);
                     return json_err(401, "incorrect password");
                 }
-                login_note_success(req.remote_ip_address);
+                login_note_success(login_key(req));
 
                 core::UserStore::ApiToken created;
                 std::string secret;
@@ -6389,9 +6352,16 @@ void ControlServer::install_routes() {
           const std::string origin = req.get_header_value("Origin");
           const std::string host   = req.get_header_value("Host");
           const bool remote_on = impl_->remote.enabled();
+          const bool tunnel    = request_via_tunnel(req, impl_->remote);
+          if (tunnel && !remote_on) {
+              Logger::warn("WS upgrade refused — came through the tunnel while phone "
+                           "remote is off");
+              res = crow::response{403};
+              return;
+          }
           // Phone remote: the same Host allow-list REST gets (DNS rebinding).
           if (remote_on && !core::host_allowed(host, impl_->machine_names,
-                                               impl_->remote.allowed_hosts())) {
+                                               impl_->remote.answer_hosts())) {
               Logger::warn("WS upgrade refused from {} — host '{}' is not one this "
                            "server answers to", req.remote_ip_address, host);
               res = crow::response{403};
@@ -6411,22 +6381,21 @@ void ControlServer::install_routes() {
           }
 
           if (!users_.auth_required()) {   // the open posture…
-              // …except for a web page on another device while phone remote is
-              // on: it must bring a paired device token (see AuthGuard).
-              if (!remote_on || !core::is_web_origin(origin) || request_is_local(req)) return;
-              const char* dq = req.url_params.get("access_token");
-              const auto device = dq ? impl_->remote.verify(dq, unix_now())
-                                     : std::optional<core::RemoteAccess::Device>{};
-              if (!device) {
-                  Logger::warn("WS upgrade refused from {} — browser not paired",
-                               req.remote_ip_address);
-                  res = crow::response{401};
+              // …never through the tunnel (see AuthGuard).
+              if (tunnel) {
+                  Logger::warn("WS upgrade refused — came through the tunnel, and "
+                               "accounts are off");
+                  res = crow::response{403};
                   return;
               }
-              auto* pass = new Impl::WebSocketAuth{};
-              pass->has_principal = false;
-              pass->device_id     = device->id;
-              *userdata = pass;   // after every refusal: see the note below
+              // A web page on another device, let in because phone remote is
+              // on: tied to that, so switching it off closes the socket.
+              if (remote_on && core::is_web_origin(origin) && !request_is_local(req)) {
+                  auto* pass = new Impl::WebSocketAuth{};
+                  pass->has_principal  = false;
+                  pass->remote_browser = true;
+                  *userdata = pass;   // after every refusal: see the note below
+              }
               return;
           }
 
@@ -6464,10 +6433,12 @@ void ControlServer::install_routes() {
           // refusal above: Crow assigns userdata to the connection only when
           // this handler leaves the response empty (websocket.h sets it after
           // the `if (res) { ...; return; }`), so an allocation on a path that
-          // then refuses would leak on every rejected handshake. Nothing is
-          // allocated when authentication is off either — that path returns
-          // early and leaves userdata null, which onopen reads as anonymous.
-          *userdata = new Impl::WebSocketAuth{*principal, qp};
+          // then refuses would leak on every rejected handshake. With
+          // authentication off that path returns early, after its own
+          // refusals, with userdata null (anonymous) or a phone remote pass.
+          auto* pass = new Impl::WebSocketAuth{*principal, qp};
+          pass->via_tunnel = tunnel;
+          *userdata = pass;
       })
       .onopen([this](crow::websocket::connection& conn) {
           // Taken and freed immediately: the session owns a copy, so the
@@ -6494,7 +6465,10 @@ void ControlServer::install_routes() {
               session.remote_ip    = conn.get_remote_ip();
               session.connected_at = std::chrono::steady_clock::now();
               session.meter_mode   = std::move(meter_mode);
-              if (auth) session.device_id = auth->device_id;
+              if (auth) {
+                  session.remote_browser = auth->remote_browser;
+                  session.via_tunnel     = auth->via_tunnel;
+              }
               if (principal) {
                   session.credential = std::move(auth->credential);
                   session.user_id   = principal->id;

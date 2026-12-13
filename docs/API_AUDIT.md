@@ -6,22 +6,22 @@ Scope: the repository's 2.6.0 implementation. Source is authoritative; these fin
 
 | Surface | Discovered | Documented |
 |---|---:|---:|
-| Application HTTP method/path combinations | 148 | 148 |
+| Application HTTP method/path combinations | 145 | 145 |
 | Crow implicit static-file GET route | 1 | 1 |
-| Total HTTP method/path combinations | **149** | **149** |
+| Total HTTP method/path combinations | **146** | **146** |
 | WebSocket client command types | **22** | **22** |
 | WebSocket server frame types | **8** | **8** |
 | Operations within server `doc_patch` frames | **35** | **35** |
 
-Application routes comprise 140 registrations across 112 distinct paths. Including Crow's static route gives 141 registrations and 113 paths. Compatible GET/POST aliases are grouped into one catalog entry. There are 30 distinct directional WebSocket frame types; the 35 patch operations are subtypes of one of the eight server frames.
+Application routes comprise 137 registrations across 109 distinct paths. Including Crow's static route gives 138 registrations and 110 paths. Compatible GET/POST aliases are grouped into one catalog entry. There are 30 distinct directional WebSocket frame types; the 35 patch operations are subtypes of one of the eight server frames.
 
-Crow's automatic HEAD/OPTIONS handling, the `/ws` upgrade and the catch-all that serves the phone-remote UI (`--web-root`, only while phone remote is on) are documented separately from the 149 count. No discovered route is intentionally omitted. No duplicate application method/path registration was found.
+Crow's automatic HEAD/OPTIONS handling, the `/ws` upgrade and the catch-all that serves the phone-remote UI (`--web-root`, only while phone remote is on) are documented separately from the 146 count. No discovered route is intentionally omitted. No duplicate application method/path registration was found.
 
 ## HTTP categories
 
 | Category | Method/path combinations |
 |---|---:|
-| Server and authentication | 16 |
+| Server and authentication | 13 |
 | Users and API tokens | 10 |
 | Configuration and preferences | 8 |
 | Transport and selection | 21 |

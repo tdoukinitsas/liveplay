@@ -1,0 +1,277 @@
+<template>
+  <!-- Phone remote away from the venue: a Cloudflare Tunnel run by the
+       desktop app next to the local audio server. Who may come through it
+       is the server's rule (an account, and nothing at all while accounts
+       are off); this group starts the tunnel and shows its address. -->
+  <h4 class="settings-group-title">{{ t('tunnel.group') }}</h4>
+  <section class="settings-field">
+    <p class="settings-help">{{ t('tunnel.intro') }}</p>
+
+    <p v-if="!bridge" class="settings-help settings-help--muted">{{ t('tunnel.desktopOnly') }}</p>
+    <template v-else-if="snap">
+      <!-- Only the operator's own tunnel and domain: a fixed address the
+           phones keep, never a random quick-tunnel one. -->
+      <p class="settings-help settings-help--muted">{{ t('tunnel.namedHelp', { port }) }}</p>
+      <div class="tunnel-named">
+        <label class="settings-label">{{ t('tunnel.hostname') }}</label>
+        <input v-model="hostDraft" class="settings-input" type="text" spellcheck="false"
+               autocomplete="off" placeholder="remote.example.org" :disabled="busy" />
+        <label class="settings-label">{{ t('tunnel.token') }}</label>
+        <input v-model="tokenDraft" class="settings-input" type="password" spellcheck="false"
+               autocomplete="off" :disabled="busy || !snap.config.canStoreToken"
+               :placeholder="snap.config.hasToken ? t('tunnel.tokenSaved') : t('tunnel.tokenPlaceholder')" />
+        <p v-if="!snap.config.canStoreToken" class="settings-help settings-help--warn">{{ t('tunnel.noSecureStorage') }}</p>
+        <p class="settings-help settings-help--muted">{{ t('tunnel.tokenHelp') }}</p>
+        <div class="settings-actions">
+          <button class="settings-btn settings-btn--primary" :disabled="busy || !namedDirty" @click="saveNamed">
+            {{ t('remote.save') }}
+          </button>
+          <button v-if="snap.config.hasToken" class="settings-btn" :disabled="busy" @click="forgetToken">
+            {{ t('tunnel.forgetToken') }}
+          </button>
+        </div>
+      </div>
+
+      <!-- Where it stands, and the one switch. -->
+      <div class="tunnel-status" :class="`is-${snap.status}`" role="status">
+        <span class="material-symbols-rounded">{{ statusIcon }}</span>
+        <span>{{ statusText }}</span>
+      </div>
+      <code v-if="snap.status === 'online' && snap.url" class="remote-url">{{ snap.url }}</code>
+      <p v-if="snap.status === 'online' && warningText" class="settings-help settings-help--warn" role="alert">
+        {{ warningText }}
+      </p>
+      <p v-if="snap.status === 'online' && snap.serverSynced === false && !syncedByUs" class="settings-help settings-help--warn">
+        {{ t('tunnel.notSynced') }}
+      </p>
+      <!-- The internet is served only with accounts (the server's rule).
+           Say so before it is started, not after a phone hits a wall. -->
+      <p v-if="!accountsOn" class="settings-help settings-help--warn" role="alert">
+        {{ snap.config.enabled ? t('tunnel.needsAccountsRunning') : t('tunnel.needsAccounts') }}
+        <button class="settings-link" type="button" @click="openAccounts">{{ t('tunnel.openAccounts') }}</button>
+      </p>
+      <p v-if="!snap.config.enabled && accountsOn && !configured" class="settings-help settings-help--muted">
+        {{ t('tunnel.reason.namedIncomplete') }}
+      </p>
+      <div class="settings-actions">
+        <button v-if="!snap.config.enabled" class="settings-btn settings-btn--primary"
+                :disabled="busy || !accountsOn || !configured" @click="start">
+          <span class="material-symbols-rounded">public</span>{{ t('tunnel.start') }}
+        </button>
+        <button v-else class="settings-btn" :disabled="busy" @click="stop">
+          <span class="material-symbols-rounded">public_off</span>{{ t('tunnel.stop') }}
+        </button>
+      </div>
+      <p v-if="snap.config.enabled" class="settings-help settings-help--muted">{{ t('tunnel.runningHelp') }}</p>
+
+      <!-- The address as a QR code: the address only, never a credential.
+           A phone that scans it signs in with its account there. -->
+      <div v-if="snap.status === 'online' && snap.url && accountsOn" class="remote-connect tunnel-code">
+        <div class="remote-qr">
+          <svg :viewBox="`0 0 ${urlQr.size} ${urlQr.size}`" shape-rendering="crispEdges" role="img"
+               :aria-label="t('remote.qrLabel', { url: snap.url })">
+            <rect :width="urlQr.size" :height="urlQr.size" fill="#fff" />
+            <path :d="urlQr.path" fill="#000" />
+          </svg>
+        </div>
+        <div class="remote-connect-text">
+          <p class="settings-help">{{ t('tunnel.qrHelp') }}</p>
+        </div>
+      </div>
+
+      <p v-if="error" class="settings-help settings-help--warn">{{ error }}</p>
+    </template>
+  </section>
+</template>
+
+<script setup lang="ts">
+import type { RemoteSettings } from '~/composables/useLiveplayServer';
+import { qrSvg } from '~/utils/qrSvg';
+
+const props = defineProps<{ settings: RemoteSettings }>();
+const emit = defineEmits<{ (e: 'changed', s: RemoteSettings): void }>();
+
+const { t } = useLocalization();
+const server = useLiveplayServer();
+const bridge: any = typeof window !== 'undefined' ? (window as any).electronAPI?.liveplayTunnel : null;
+
+interface TunnelSnapshot {
+  status: 'off' | 'downloading' | 'starting' | 'online' | 'restarting' | 'error';
+  url: string | null;
+  host: string | null;
+  error: string | null;
+  detail?: string;
+  progress: number | null;
+  serverSynced: boolean | null;
+  // Online, yet a phone would get a 502: what cloudflared showed about why.
+  warning?: { code: 'noRoute' | 'wrongService' | 'originUnreachable'; service: string | null;
+             host: string; expected: string } | null;
+  version: string | null;
+  config: { enabled: boolean; hostname: string; hasToken: boolean; canStoreToken: boolean };
+}
+
+const snap       = ref<TunnelSnapshot | null>(null);
+const busy       = ref(false);
+const error      = ref<string | null>(null);
+const hostDraft  = ref('');
+const tokenDraft = ref('');
+const syncedByUs = ref(false);
+
+const port      = computed(() => props.settings.port);
+const accountsOn = computed(() => !!server.authRequired);
+// Host name and token saved: the only kind of tunnel there is can start.
+const configured = computed(() => !!snap.value?.config.hostname && !!snap.value?.config.hasToken);
+const namedDirty = computed(() => !!snap.value &&
+  (hostDraft.value.trim() !== snap.value.config.hostname || !!tokenDraft.value.trim()));
+
+function adopt(s: any) {
+  if (!s) return;
+  if (s.error && !s.status) { error.value = s.error; return; }
+  const first = !snap.value;
+  snap.value = s;
+  if (first || !namedDirty.value) hostDraft.value = s.config.hostname;
+}
+
+async function call(fn: () => Promise<any>) {
+  busy.value = true;
+  error.value = null;
+  try { adopt(await fn()); }
+  catch (e: any) { error.value = String(e?.message ?? e); }
+  finally { busy.value = false; }
+}
+
+const saveNamed   = async () => {
+  const patch: any = { hostname: hostDraft.value.trim() };
+  if (tokenDraft.value.trim()) patch.token = tokenDraft.value.trim();
+  await call(() => bridge.setConfig(patch));
+  if (!error.value) tokenDraft.value = '';
+};
+const forgetToken = () => call(() => bridge.setConfig({ token: '' }));
+const start       = () => call(() => bridge.start());
+const stop        = () => call(() => bridge.stop());
+const { open: openSettings } = useSettingsPage();
+const openAccounts = () => openSettings('users');
+
+// ---- What the status line says ------------------------------------------------
+const REASONS = ['remoteMode', 'namedIncomplete', 'unverified', 'unsupported', 'download',
+                 'badToken', 'network', 'exited', 'serverDown'];
+const reasonText = computed(() => {
+  const r = snap.value?.error;
+  if (!r) return '';
+  return REASONS.includes(r) ? t(`tunnel.reason.${r}`) : r;
+});
+const warningText = computed(() => {
+  const w = snap.value?.warning;
+  if (!w) return '';
+  return t(`tunnel.warning.${w.code}`, { host: w.host, service: w.service ?? '?', expected: w.expected });
+});
+const statusText = computed(() => {
+  const s = snap.value;
+  if (!s) return '';
+  switch (s.status) {
+    case 'downloading': return t('tunnel.statusDownloading', {
+      version: s.version ?? '', percent: Math.round((s.progress ?? 0) * 100) });
+    case 'starting':    return t('tunnel.statusStarting');
+    case 'online':      return t('tunnel.statusOnline');
+    case 'restarting':  return t('tunnel.statusRestarting', { reason: reasonText.value });
+    case 'error':       return reasonText.value;
+    default:            return t('tunnel.statusOff');
+  }
+});
+const statusIcon = computed(() => ({
+  off: 'cloud_off', downloading: 'downloading', starting: 'progress_activity',
+  online: 'cloud_done', restarting: 'sync_problem', error: 'error',
+} as Record<string, string>)[snap.value?.status ?? 'off'] || 'cloud_off');
+
+// ---- The server must know the tunnel's host ------------------------------------
+// The desktop app tells it as this machine. With accounts on that needs an
+// administrator, so the app cannot, and this signed-in pane does it instead.
+watch(() => [snap.value?.status, snap.value?.host, snap.value?.serverSynced, props.settings.tunnelHost], async () => {
+  const s = snap.value;
+  if (!s || s.status !== 'online' || !s.host || s.serverSynced !== false) return;
+  if (props.settings.tunnelHost === s.host) { syncedByUs.value = true; return; }
+  try {
+    emit('changed', await server.patchRemote({ tunnelHost: s.host }));
+    syncedByUs.value = true;
+  } catch { syncedByUs.value = false; }
+});
+
+// ---- The address as a QR code -------------------------------------------------
+const urlQr = computed(() => qrSvg(snap.value?.url ?? ''));
+
+let unsubscribe: (() => void) | null = null;
+onMounted(async () => {
+  if (!bridge) return;
+  unsubscribe = bridge.onStatus?.((s: TunnelSnapshot) => adopt(s)) ?? null;
+  adopt(await bridge.get());
+});
+onBeforeUnmount(() => {
+  unsubscribe?.();
+});
+</script>
+
+<style lang="scss" scoped>
+.settings-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
+.settings-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 14px;
+  border-radius: 4px;
+  border: 1px solid var(--color-border, #444);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font-size: 13px;
+  &:disabled { opacity: 0.45; cursor: default; }
+  &--primary {
+    background: var(--color-accent-custom, #DA1E28);
+    border-color: transparent;
+    color: var(--color-on-accent, #fff);
+  }
+  .material-symbols-rounded { font-size: 16px; }
+}
+.settings-help--muted { opacity: 0.6; font-size: 12px; }
+.settings-help--warn  { color: #ffc400; }
+.tunnel-named { margin: 4px 0 8px; display: flex; flex-direction: column; gap: 4px; }
+.tunnel-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  font-size: 13px;
+  .material-symbols-rounded { font-size: 18px; }
+  &.is-online .material-symbols-rounded { color: #42be65; }
+  &.is-error .material-symbols-rounded,
+  &.is-restarting .material-symbols-rounded { color: #ffc400; }
+  &.is-starting .material-symbols-rounded { animation: tunnel-spin 1.1s linear infinite; }
+}
+@keyframes tunnel-spin { to { transform: rotate(360deg); } }
+.remote-url {
+  display: block;
+  font-size: 14px;
+  padding: 6px 0;
+  word-break: break-all;
+  user-select: all;
+}
+.remote-connect { display: flex; gap: 20px; align-items: flex-start; flex-wrap: wrap; margin-top: 12px; }
+.remote-connect-text { flex: 1 1 220px; min-width: 0; }
+.remote-qr {
+  flex: 0 0 auto;
+  width: 176px;
+  height: 176px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #fff;
+  svg { display: block; width: 100%; height: 100%; }
+}
+.settings-link {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+  font: inherit;
+}
+</style>

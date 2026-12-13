@@ -7,12 +7,10 @@
 //
 //   * a browser finds its server at the page's own address, including behind a
 //     reverse proxy that mounts LivePlay under a path, and never outside http(s);
-//   * the device name sent at pairing is a plain description, never more than
-//     the browser already says about itself;
 //   * Show Mode is followed by default on the desktop and NOT in a browser, and
 //     a stored choice beats either default.
 //
-// The server half (PIN, lockout, device tokens, Host allow-list) is covered by
+// The server half (off by default, Host allow-list, the tunnel) is covered by
 // server/tests/remote_access_test.cpp and server/tests/e2e/remote-access-e2e.js.
 //
 // The modules are TypeScript in a package that is not "type": "module", so each
@@ -49,27 +47,6 @@ eq(R.pageServerBase(loc('file:///C:/app/.output/public/index.html')), null, 'fil
 eq(R.pageServerBase(undefined), null, 'no location (Node) is not a server');
 // What the page is told is the base a REST path is appended to: no trailing slash.
 check(!/\/$/.test(R.pageServerBase(loc('http://h:1/x/')) ?? ''), 'no trailing slash');
-
-// ---- guessDeviceName ---------------------------------------------------
-const UA = {
-  iphone:  'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1',
-  ipad:    'Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
-  pixel:   'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
-  tab:     'Mozilla/5.0 (Linux; Android 14; SM-X710) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-  firefox: 'Mozilla/5.0 (Android 15; Mobile; rv:133.0) Gecko/133.0 Firefox/133.0',
-  edge:    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0',
-};
-eq(R.guessDeviceName(UA.iphone), 'Safari on iPhone', 'iPhone');
-eq(R.guessDeviceName(UA.ipad), 'Safari on iPad', 'iPad');
-eq(R.guessDeviceName(UA.pixel), 'Chrome on Android phone', 'Android phone');
-eq(R.guessDeviceName(UA.tab), 'Chrome on Android tablet', 'Android tablet');
-eq(R.guessDeviceName(UA.firefox), 'Firefox on Android phone', 'Firefox');
-eq(R.guessDeviceName(UA.edge), 'Edge on Windows', 'Edge before Chrome');
-eq(R.guessDeviceName(''), 'Browser', 'nothing known');
-for (const ua of Object.values(UA)) {
-  const n = R.guessDeviceName(ua);
-  check(n.length <= 64 && !/\d/.test(n), `"${n}" is short and carries no version or model number`);
-}
 
 // ---- Show Mode: who follows ------------------------------------------
 eq(U.defaultFollowShowMode(false), true, 'desktop follows by default (unchanged behaviour)');

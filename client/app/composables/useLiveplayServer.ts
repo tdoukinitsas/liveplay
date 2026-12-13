@@ -23,7 +23,7 @@
 // =====================================================================
 import { reactive, ref, shallowRef, computed } from 'vue';
 import type { Bus, BusDsp } from '~/types/project';
-import { pageServerBase, guessDeviceName } from '~/utils/phoneRemote';
+import { pageServerBase } from '~/utils/phoneRemote';
 import type {
   EventConnection,
   EventTestRequest,
@@ -54,18 +54,18 @@ export interface MissingMediaEntry {
 }
 
 /** GET /api/remote: phone remote settings, for this machine's Settings pane. */
-export interface RemoteDevice { id: string; name: string; createdAt: number; lastUsedAt: number }
 export interface RemoteSettings {
   enabled: boolean;
-  pin: string;
-  trustProxy: boolean;
   allowedHosts: string[];
   machineNames: string[];
   port: number;
   bind: string;
   servesUi: boolean;
-  pausedFor: number;
-  devices: RemoteDevice[];
+  // The Cloudflare Tunnel's host name while one runs (set by the desktop app),
+  // else empty.
+  tunnelHost?: string | null;
+  // Accounts are on. The tunnel is served only then.
+  authRequired?: boolean;
 }
 
 /** GET /api/outputs: the machine's logical-output map, plus the built-in names. */
@@ -136,21 +136,21 @@ function createClient() {
   const authError     = ref<string | null>(null);
   const authChecked   = ref(false);
 
-  // ---- Phone remote pairing -----------------------------------------
-  // While the server's phone remote is on, a browser on another device must
-  // pair with the PIN shown on the desktop before it may control anything.
-  // The device token it gets is stored and sent exactly like an account
-  // token (Authorization header, access_token on the socket), so nothing else
-  // in this file needs to know which kind it holds.
+  // ---- Phone remote -------------------------------------------------
+  // There is no pairing. On the venue network a browser gets in like any
+  // client (signing in only when the server has accounts); through the
+  // Cloudflare Tunnel the server serves nothing until accounts are on.
   const remoteEnabled  = ref(false);
-  const needsPairing   = ref(false);
-  const pinLength      = ref(6);
-  const pairError      = ref<string | null>(null);
-  // Seconds until the server accepts another PIN from this device (lockout).
-  const pairRetryAfter = ref(0);
-  // Bumped on every remote_changed broadcast, so the Settings pane re-reads
-  // the device list when a phone pairs (which does not change `enabled`).
+  // Bumped on every remote_changed broadcast, so the Settings pane re-reads.
   const remoteRevision = ref(0);
+  // This page came through the Cloudflare Tunnel.
+  const viaTunnel      = ref(false);
+  // …and the server has no accounts, so it will not let this page in: the
+  // login screen says to set one up on the show computer instead.
+  const tunnelLocked   = ref(false);
+  // https://<tunnel host> while a tunnel runs and accounts are on, for a
+  // signed-in phone on the venue Wi-Fi that wants to carry on away from it.
+  const tunnelUrl      = ref<string | null>(null);
 
   function loadStoredToken(): string {
     try { return window.localStorage?.getItem('liveplay.authToken') || ''; }
@@ -206,7 +206,7 @@ function createClient() {
     // onopen by clearing the first-connect guard.
     hasEverConnected = false;
     disconnect();
-    void checkAuth().then(() => { if (!needsLogin.value && !needsPairing.value) connect(); });
+    void checkAuth().then(() => { if (!needsLogin.value && !tunnelLocked.value) connect(); });
   }
 
   // ---- Reactive state -----------------------------------------------
@@ -385,7 +385,7 @@ function createClient() {
     // Without this the client would back off and retry forever against a 401,
     // which the operator sees as "the server is down" — the wrong diagnosis and
     // one no amount of waiting fixes. The login screen calls connect() again.
-    if (needsLogin.value || needsPairing.value) {
+    if (needsLogin.value || tunnelLocked.value) {
       reconnecting.value = false;
       clearConnectionLostTimer();
       return;
@@ -394,7 +394,7 @@ function createClient() {
     // expects. Ask, then come back — checkAuth() is the only thing that can
     // tell an unauthenticated server apart from an unreachable one.
     if (!authChecked.value) {
-      void checkAuth().then(() => { if (!needsLogin.value && !needsPairing.value) connect(); });
+      void checkAuth().then(() => { if (!needsLogin.value && !tunnelLocked.value) connect(); });
       return;
     }
     try {
@@ -548,7 +548,9 @@ function createClient() {
           if (payload.op === 'outputs_changed') void fetchBuses();
           if (payload.op === 'remote_changed') {
             remoteEnabled.value = !!payload.enabled;
-            remoteRevision.value++;   // a device paired or was revoked, too
+            remoteRevision.value++;   // hosts or the tunnel changed, too
+            // A tunnel opened or closed: a phone learns its address here.
+            if (IN_BROWSER) void checkRemote();
           }
           // D12/D17 — a legacy project (pre-mixer-buses) was just migrated on
           // load. The server sends this once, to every connected client, only
@@ -726,17 +728,17 @@ function createClient() {
       // keeping it would send a stale credential to a server that never asked.
       needsLogin.value = false;
       authUser.value   = null;
-      // …except a paired-device token, if phone remote is on: then the
-      // server's answer decides whether this browser must pair first.
-      await checkPairing();
+      await checkRemote();
+      // Through the tunnel the server lets nobody in without accounts.
+      tunnelLocked.value = IN_BROWSER && viaTunnel.value;
       authChecked.value = true;
       return;
     }
-    remoteEnabled.value = false;
-    needsPairing.value  = false;
+    tunnelLocked.value = false;
 
     if (!authToken.value) {
       needsLogin.value = true;
+      if (IN_BROWSER) await checkRemote();
       authChecked.value = true;
       return;
     }
@@ -752,55 +754,24 @@ function createClient() {
         needsLogin.value = false;
       }
     } catch { /* network — same reasoning as above */ }
+    if (IN_BROWSER) await checkRemote();
     authChecked.value = true;
   }
 
-  // Does this browser need to pair? Only ever true in a browser on another
-  // device while the server's phone remote is on; the desktop app and this
-  // machine are never asked.
-  async function checkPairing(): Promise<void> {
+  // Phone remote as this browser sees it: on or off, through the tunnel or
+  // not, and (signed in, accounts on) where the tunnel is.
+  async function checkRemote(): Promise<void> {
     try {
       const res = await fetch(httpBase.value + '/api/remote/status', { headers: authHeader() });
       if (!res.ok) throw new Error(String(res.status));
       const s = await res.json();
       remoteEnabled.value = !!s.enabled;
-      pinLength.value     = Number(s.pinLength) || 6;
-      needsPairing.value  = !!s.pairingRequired;
+      viaTunnel.value     = !!s.viaTunnel;
+      tunnelUrl.value     = typeof s.tunnelUrl === 'string' ? s.tunnelUrl : null;
     } catch {
-      // An older server without phone remote, or unreachable: nothing to pair.
+      // An older server without phone remote, or unreachable.
       remoteEnabled.value = false;
-      needsPairing.value  = false;
-    }
-  }
-
-  async function pair(pin: string, deviceName = guessDeviceName()): Promise<boolean> {
-    pairError.value = null;
-    try {
-      const res = await fetch(httpBase.value + '/api/remote/pair', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pin, deviceName }),
-      });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        pairRetryAfter.value = Number(body?.retryAfter) ||
-                               Number(res.headers.get('Retry-After')) || 0;
-        pairError.value = res.status === 429 ? 'locked'
-          : res.status === 401 ? 'wrong'
-          : (body?.error || String(res.status));
-        return false;
-      }
-      pairRetryAfter.value = 0;
-      storeToken(body.token || '');
-      needsPairing.value = false;
-      // The socket carries the credential in its URL: reopen it with it.
-      hasEverConnected = false;
-      disconnect();
-      connect();
-      return true;
-    } catch (e) {
-      pairError.value = String(e);
-      return false;
+      tunnelUrl.value     = null;
     }
   }
 
@@ -891,20 +862,11 @@ function createClient() {
     // eslint-disable-next-line no-console
     console.log('[liveplay] rest headers:', res.status, res.statusText, 'for', url);
     if (res.status === 401 && sentToken !== authToken.value) {
-      // Sent before this browser paired or signed in, answered after: the
-      // refusal is about a credential it no longer holds, so it must not
-      // throw away the new one. (Through the tunnel every request needs the
-      // token, and one that set out a moment before the hand-over code was
-      // redeemed used to sign the phone straight out again.)
+      // Sent before this browser signed in, answered after: the refusal is
+      // about a credential it no longer holds, so it must not throw away the
+      // new one. (A request that set out a moment before sign-in used to
+      // sign the phone straight out again.)
       throw new Error('401 — sent before the current credential');
-    }
-    if (res.status === 401 && remoteEnabled.value && !authRequired.value) {
-      // Not an account problem: this browser's pairing was withdrawn (signed
-      // out on the desktop, or the pairing expired). Ask for the PIN again.
-      storeToken('');
-      needsPairing.value = true;
-      disconnect();
-      throw new Error('401 — pair this device');
     }
     if (res.status === 401) {
       // The token expired, was revoked, or belongs to a server that has since
@@ -1352,20 +1314,12 @@ function createClient() {
   // could not, and the 403 a locked server answers with is a real answer the
   // pane renders rather than an error to hide.
   // ---- Phone remote settings (this machine, or an administrator) -----
-  // The answer carries the PIN; the server only gives it to this computer
-  // (or an administrator), which is where the Settings pane runs.
   async function fetchRemote(): Promise<RemoteSettings> {
     return rest<RemoteSettings>('/api/remote');
   }
-  async function patchRemote(patch: Partial<{ enabled: boolean; pin: string; trustProxy: boolean;
-                                              allowedHosts: string[] }>): Promise<RemoteSettings> {
+  async function patchRemote(patch: Partial<{ enabled: boolean; allowedHosts: string[];
+                                              tunnelHost: string | null }>): Promise<RemoteSettings> {
     return rest<RemoteSettings>('/api/remote', { method: 'PATCH', body: JSON.stringify(patch) });
-  }
-  async function revokeRemoteDevice(id: string): Promise<RemoteSettings> {
-    return rest<RemoteSettings>(`/api/remote/devices/${encodeURIComponent(id)}`, { method: 'DELETE' });
-  }
-  async function revokeAllRemoteDevices(): Promise<RemoteSettings> {
-    return rest<RemoteSettings>('/api/remote/devices', { method: 'DELETE' });
   }
 
   async function fetchServerConfig(): Promise<any> {
@@ -2043,17 +1997,13 @@ function createClient() {
 
     // phone remote
     remoteEnabled,
-    needsPairing,
-    pinLength,
-    pairError,
-    pairRetryAfter,
     remoteRevision,
-    pair,
-    checkPairing,
+    viaTunnel,
+    tunnelLocked,
+    tunnelUrl,
+    checkRemote,
     fetchRemote,
     patchRemote,
-    revokeRemoteDevice,
-    revokeAllRemoteDevices,
 
     // lifecycle
     connect,
