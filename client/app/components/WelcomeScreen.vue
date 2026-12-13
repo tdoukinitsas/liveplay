@@ -306,16 +306,23 @@ const pickerIntent        = ref<'new' | 'open'>('open');
 // The build's own version, so a browser (or the moment before Electron answers)
 // shows the real number rather than a constant nobody remembers to bump.
 const appVersion = ref<string>(buildVersion);
+let stopProjectSub: (() => void) | null = null;
 onMounted(async () => {
   if (inBrowser) {
     mode.value = 'remote';
     stage.value = 'project';
-    watch(() => server.connected, async (up) => {
-      if (up && !connecting.value) {
-        connecting.value = true;
-        try { await tryRejoinExistingProject(); } finally { connecting.value = false; }
-      }
-    }, { immediate: true });
+    const rejoin = async () => {
+      if (connecting.value) return;
+      connecting.value = true;
+      try { await tryRejoinExistingProject(); } finally { connecting.value = false; }
+    };
+    watch(() => server.connected, (up) => { if (up) void rejoin(); }, { immediate: true });
+    // A phone usually connects before the show computer has a show open. The
+    // project's own patch handler ignores everything while no show is open, so
+    // listen here: when the computer opens (or starts) a show, join it.
+    stopProjectSub = server.onDocPatch((patch: any) => {
+      if (patch?.op === 'project_changed') void rejoin();
+    });
     return;
   }
 
@@ -451,6 +458,7 @@ watch(pendingFileOpen, (p) => {
 
 onUnmounted(() => {
   if (stopDiscoverySub) { try { stopDiscoverySub(); } catch {} stopDiscoverySub = null; }
+  if (stopProjectSub) { stopProjectSub(); stopProjectSub = null; }
 });
 
 // Get theme from app state (works even when no project is open)
