@@ -492,60 +492,24 @@
     "hint": "Kein Konto? Fragen Sie die Person, die diesen Server eingerichtet hat.",
     "setupHint": "Solange kein Konto existiert, kann jeder, der diesen Server erreicht, die Show fahren."
   },
-  "pair": {
-    "title": "Dieses Gerät koppeln",
-    "message": "Gib die PIN ein, die am Show-Rechner angezeigt wird, um LivePlay von diesem Gerät aus zu steuern.",
-    "pin": "PIN",
-    "deviceName": "Gerätename",
-    "submit": "Koppeln",
-    "wrong": "Diese PIN stimmt nicht. Prüfe sie am Show-Rechner und versuche es erneut.",
-    "wrongWait": "Diese PIN stimmt nicht. Zu viele Versuche: warte {seconds} s.",
-    "locked": "Zu viele falsche PINs. Versuche es in {seconds} s erneut.",
-    "failed": "Koppeln fehlgeschlagen: {error}",
-    "hint": "Am Show-Rechner: Einstellungen → Handy-Fernbedienung. Die PIN steht nie im Link oder im QR-Code.",
-    "awayTitle": "LivePlay unterwegs nutzen",
-    "awayMessage": "Du hast LivePlay über das Internet geöffnet. Die PIN gilt hier nicht, damit sie niemand aus der Ferne erraten kann. So kommst du rein:",
-    "awayStepWifi": "Im WLAN der Veranstaltung LivePlay auf diesem Handy öffnen, mit der PIN koppeln und dann Einstellungen → Handy-Fernbedienung → Unterwegs weiter nutzen tippen.",
-    "awayStepCode": "Oder am Show-Rechner Einstellungen → Handy-Fernbedienung → Einmal-Code zeigen öffnen und den Code mit diesem Handy scannen.",
-    "awayHint": "Ein Einmal-Code gilt einmal und zwei Minuten lang. Die Kopplung, die er erzeugt, hält wie jede andere.",
-    "codeInvalid": "Dieser Einmal-Code ist nicht mehr gültig. Er gilt nur einmal und zwei Minuten lang: lass dir einen neuen geben.",
-    "codeLocked": "Zu viele ungültige Codes. Warte ein paar Minuten und scanne dann einen neuen."
-  },
   "remote": {
-    "intro": "Steuere die Show von einem Handy oder Tablet im selben Netzwerk. Das Gerät öffnet die Adresse dieses Servers im Browser und wird einmalig mit der PIN gekoppelt.",
+    "intro": "Steuere die Show von einem Handy oder Tablet im selben Netzwerk. Das Gerät öffnet die Adresse dieses Servers im Browser.",
     "onlyHere": "Die Handy-Fernbedienung lässt sich nur am Rechner einrichten, auf dem der Server läuft, oder von einem Administrator.",
     "enable": "Handys und Tablets dürfen diese Show steuern",
-    "enableHelp": "Standardmäßig aus. Solange es an ist, muss ein Browser auf einem anderen Gerät mit der PIN gekoppelt werden, bevor er etwas steuern kann.",
+    "enableHelp": "Standardmäßig aus. Solange es an ist, kann jedes Handy oder Tablet in diesem Netzwerk, das die Adresse öffnet, die Show steuern. Server-Einstellungen, Konten und Dateien bleiben tabu.",
     "noUi": "Dieser Server wurde ohne Weboberfläche (--web-root) gestartet, Handys bekommen also nichts angezeigt. Die Desktop-App übergibt sie automatisch.",
     "loopbackOnly": "Der Server lauscht nur auf {bind}, kein anderes Gerät erreicht ihn. Ändere „bind“ im Bereich Server.",
-    "accountsOn": "Konten sind aktiv: Handys melden sich mit einem Konto statt mit der PIN an.",
+    "accountsOn": "Konten sind aktiv: Handys melden sich mit einem Konto an.",
     "groupConnect": "Handy verbinden",
     "qrLabel": "QR-Code für {url}",
     "address": "Adresse",
     "noAddress": "Für diesen Rechner wurde keine Netzwerkadresse gefunden.",
     "addressHelp": "Scanne den Code oder tippe die Adresse auf dem Handy ein. Es muss im selben Netzwerk sein wie dieser Rechner.",
-    "pin": "PIN",
-    "showPin": "Anzeigen",
-    "hidePin": "Verbergen",
-    "newPin": "Neue PIN",
-    "setPin": "PIN festlegen…",
-    "pinRule": "6 bis 10 Ziffern",
-    "savePin": "PIN speichern",
-    "pinHelp": "Die PIN steht nie in der Adresse oder im QR-Code. Eine neue PIN meldet bereits gekoppelte Geräte nicht ab.",
-    "paused": "Koppeln ist nach zu vielen falschen PINs für etwa {minutes} Min. pausiert.",
-    "groupDevices": "Gekoppelte Geräte",
-    "noDevices": "Noch keine Geräte gekoppelt.",
-    "lastUsed": "Zuletzt benutzt {when}",
-    "revoke": "Abmelden",
-    "revokeAll": "Alle abmelden",
-    "revokeAllConfirm": "Alle gekoppelten Geräte abmelden? Sie brauchen dann wieder die PIN.",
-    "devicesHelp": "Ein abgemeldetes Gerät wird sofort getrennt. Geräte, die 90 Tage nicht benutzt wurden, werden automatisch abgemeldet.",
     "groupAdvanced": "Hinter einem Reverse Proxy",
     "allowedHosts": "Zusätzliche Hostnamen",
     "allowedHostsHelp": "Einer pro Zeile. Solange die Handy-Fernbedienung an ist, antwortet der Server nur auf IP-Adressen, localhost und die Namen dieses Rechners ({names}). Trage den Namen ein, den ein Proxy verwendet.",
-    "trustProxy": "Ein Proxy auf diesem Rechner setzt X-Forwarded-For",
-    "trustProxyHelp": "Nur dann werden falsche PINs pro Handy statt pro Proxy gezählt. Aus lassen, wenn kein Proxy auf diesem Rechner läuft.",
-    "save": "Speichern"
+    "save": "Speichern",
+    "accountsOff": "Es gibt keine PIN: Jeder in diesem Netzwerk, der die Adresse öffnet, kann die Show steuern. Damit sich jedes Handy anmelden muss, richte Konten ein."
   },
   "connectionLost": {
     "title": "Verbindung verloren",
@@ -1775,7 +1739,6 @@
           "play-pause": "Wiedergabe pausieren"
         },
         "tap": {
-          "keep": "Nicht ändern",
           "0": "Analogeingang",
           "1": "Analogeingang + Mute",
           "2": "Eingang",
@@ -1786,7 +1749,8 @@
           "7": "Post-EQ + Mute",
           "8": "Pre-Fader",
           "9": "Pre-Fader + Mute",
-          "10": "Post-Fader"
+          "10": "Post-Fader",
+          "keep": "Nicht ändern"
         },
         "assign": {
           "0": "Main LR",
@@ -1806,12 +1770,12 @@
   },
   "tunnel": {
     "group": "Unterwegs",
-    "intro": "Ein Cloudflare-Tunnel macht diesen Rechner aus dem Internet erreichbar, sodass gekoppelte Handys auch über mobile Daten funktionieren. Nur gekoppelte Geräte kommen rein; die PIN wird über den Tunnel nicht angenommen. Am Router muss kein Port geöffnet werden.",
+    "intro": "Ein Cloudflare-Tunnel macht diesen Rechner aus dem Internet erreichbar, sodass Handys auch über mobile Daten funktionieren. Er funktioniert nur mit Konten: Jedes Handy meldet sich mit einem an. Am Router muss kein Port geöffnet werden.",
     "desktopOnly": "Den Tunnel betreibt die LivePlay-App auf dem Rechner, auf dem der Audio-Server läuft.",
     "quick": "Schneller Tunnel (ohne Konto)",
-    "quickHelp": "Eine zufällige Adresse https://….trycloudflare.com. Sie ändert sich bei jedem Start des Tunnels; unterwegs gekoppelte Handys brauchen danach einen neuen Einmal-Code.",
+    "quickHelp": "Eine zufällige Adresse https://….trycloudflare.com. Sie ändert sich bei jedem Start des Tunnels.",
     "named": "Eigener Tunnel und eigene Domain",
-    "namedHelp": "Ein Tunnel, den du bei Cloudflare angelegt hast (Zero Trust → Networks → Tunnels), mit einem öffentlichen Hostnamen, dessen Dienst Typ HTTP, URL localhost:{port} ist. Immer dieselbe Adresse: Handys bleiben gekoppelt.",
+    "namedHelp": "Ein Tunnel, den du bei Cloudflare angelegt hast (Zero Trust → Networks → Tunnels), mit einem öffentlichen Hostnamen, dessen Dienst Typ HTTP, URL localhost:{port} ist. Immer dieselbe Adresse.",
     "hostname": "Öffentlicher Hostname",
     "token": "Tunnel-Token",
     "tokenPlaceholder": "Token aus dem Cloudflare-Dashboard einfügen",
@@ -1828,17 +1792,9 @@
     "statusRestarting": "Neustart: {reason}",
     "notSynced": "Der Audio-Server kennt die Adresse des Tunnels noch nicht. Mit Konten: diesen Bereich als Administrator angemeldet öffnen.",
     "runningHelp": "Solange der Tunnel läuft, geht dieser Rechner nicht in den Ruhezustand. Er stoppt, wenn LivePlay beendet wird, und startet mit LivePlay wieder.",
-    "accountsOn": "Konten sind an: Über den Tunnel melden sich alle mit ihrem Konto an statt mit einem Einmal-Code.",
-    "showCode": "Einmal-Code zeigen",
-    "codeLabel": "Einmal-Code für die Tunnel-Adresse",
-    "codeHelp": "Mit der Handy-Kamera scannen. Der Code gilt einmal und zwei Minuten lang und koppelt das Handy für die Tunnel-Adresse.",
-    "codeExpired": "Dieser Code ist abgelaufen.",
-    "newCode": "Neuer Code",
-    "hideCode": "Ausblenden",
     "awayTitle": "Unterwegs",
-    "awayHelp": "Der Show-Rechner betreibt einen Tunnel, also kann dieses Handy auch über mobile Daten weiterarbeiten. Tippe einmal unten, solange du noch im WLAN der Veranstaltung bist: Dann ist dieses Handy auch für die Internet-Adresse gekoppelt.",
+    "awayHelp": "Der Show-Rechner betreibt einen Tunnel, also kann dieses Handy auch über mobile Daten weiterarbeiten. Öffne die Internet-Adresse und melde dich dort mit deinem Konto an.",
     "awayButton": "Unterwegs weiter nutzen",
-    "awayDevice": "unterwegs",
     "viaTunnelNote": "Über das Internet verbunden (Cloudflare-Tunnel).",
     "reason": {
       "remoteMode": "Der Tunnel läuft nur neben dem eigenen Audio-Server dieses Rechners (Lokal-Modus).",
@@ -1856,6 +1812,18 @@
       "noRoute": "Dieser Tunnel hat in Cloudflare keinen öffentlichen Hostnamen {host}, deshalb bekommen Handys einen Fehler. Füge ihn im Cloudflare-Dashboard zum Tunnel hinzu, mit Typ HTTP und URL {expected}.",
       "wrongService": "Im Cloudflare-Dashboard zeigt {host} auf {service}, deshalb bekommen Handys Fehler 502. Stelle ihn auf Typ HTTP und URL {expected} um (nicht HTTPS).",
       "originUnreachable": "Eine Anfrage kam bei diesem Computer an, aber nicht beim Audio-Server von LivePlay unter {service} (Fehler 502). Im Cloudflare-Dashboard sollte {host} auf Typ HTTP, URL {expected} zeigen."
-    }
+    },
+    "needsAccounts": "Der Tunnel funktioniert nur mit Konten, damit niemand ohne Anmeldung über das Internet hereinkommt. Richte zuerst ein Konto ein.",
+    "needsAccountsRunning": "Konten sind aus, also lässt der Tunnel niemanden herein. Richte ein Konto ein oder stoppe den Tunnel.",
+    "openAccounts": "Konten öffnen",
+    "qrHelp": "Mit der Handy-Kamera scannen und dann mit einem Konto anmelden. Der Code enthält nur die Adresse."
+  },
+  "tunnelLock": {
+    "title": "Zuerst ein Konto einrichten",
+    "message": "Du hast LivePlay über das Internet geöffnet. Das geht erst, wenn LivePlay Konten hat, damit niemand ohne Anmeldung aus der Ferne hereinkommt.",
+    "stepAccount": "Öffne auf dem Show-Rechner Einstellungen → Konten und lege ein Konto an.",
+    "stepReload": "Tippe dann auf „Erneut prüfen“ und melde dich damit an.",
+    "checkAgain": "Erneut prüfen",
+    "hint": "Im WLAN der Veranstaltung funktioniert die lokale Adresse ohne Konto."
   }
 }
