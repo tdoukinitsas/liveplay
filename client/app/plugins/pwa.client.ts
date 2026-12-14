@@ -12,6 +12,14 @@
 // viewport a status bar short (see standaloneAppHeight), which left a black
 // band under the tab bar. The answer goes in --app-height, which main.scss
 // uses for html, body and #__nuxt when it is set.
+//
+// And it keeps the top of that app sharp. With nothing fixed at the top edge,
+// iOS 26 lays a soft blur over whatever sits under and just below the status
+// bar — our header. With an opaque fixed element touching that edge, Safari
+// takes its colour instead and draws the status bar area solid. So an iPhone
+// home-screen app gets a strip the height of the status bar in the header's
+// colour (.status-bar-strip in main.scss). It takes no taps, sits under every
+// modal, and has no height where there is no status bar (landscape).
 // =====================================================================
 import { defineNuxtPlugin } from 'nuxt/app';
 import { IN_BROWSER } from '~/composables/useLiveplayServer';
@@ -32,6 +40,12 @@ function fitStandalone() {
     else if (h !== 'keep') root.style.setProperty('--app-height', `${h}px`);
   };
   apply();
+  if (!document.querySelector('.status-bar-strip')) {
+    const strip = document.createElement('div');
+    strip.className = 'status-bar-strip';
+    strip.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(strip);
+  }
   window.addEventListener('resize', apply);
   window.addEventListener('orientationchange', () => setTimeout(apply, 300));
 }
