@@ -8,7 +8,9 @@
 //   * a browser finds its server at the page's own address, including behind a
 //     reverse proxy that mounts LivePlay under a path, and never outside http(s);
 //   * Show Mode is followed by default on the desktop and NOT in a browser, and
-//     a stored choice beats either default.
+//     a stored choice beats either default;
+//   * an iPhone home-screen app fills the screen, although iOS reports its
+//     viewport a status bar short.
 //
 // The server half (off by default, Host allow-list, the tunnel) is covered by
 // server/tests/remote_access_test.cpp and server/tests/e2e/remote-access-e2e.js.
@@ -57,6 +59,19 @@ eq(U.readFollowShowMode('1', true), true, 'a browser that chose to follow');
 eq(U.readFollowShowMode('0', false), false, 'a desktop that opted out');
 eq(U.readFollowShowMode('yes', false), true, 'garbage means the default (desktop)');
 eq(U.readFollowShowMode('yes', true), false, 'garbage means the default (browser)');
+
+// ---- iPhone home-screen app: full height -----------------------------
+// iOS reports a black-translucent standalone app's viewport a status bar short;
+// the app is given the screen's height instead.
+const iphone = (o) => ({ standalone: true, innerWidth: 393, innerHeight: 793, screenWidth: 393, screenHeight: 852, ...o });
+eq(R.standaloneAppHeight(iphone({ standalone: false })), 'clear', 'a browser tab is left alone');
+eq(R.standaloneAppHeight(iphone({})), 852, 'a status bar short: the whole screen');
+eq(R.standaloneAppHeight(iphone({ innerHeight: 852 })), 852, 'nothing short: still the whole screen');
+eq(R.standaloneAppHeight(iphone({ innerHeight: 500 })), 'keep', 'the keyboard is up: leave the height alone');
+eq(R.standaloneAppHeight(iphone({ innerWidth: 320 })), 'clear', 'not full width (Split View): let the stylesheet decide');
+eq(R.standaloneAppHeight(iphone({ innerWidth: 852, innerHeight: 393 })), 393, 'landscape: the short side');
+eq(R.standaloneAppHeight(iphone({ innerWidth: 852, innerHeight: 373 })), 393, 'landscape a bar short: the short side');
+eq(R.standaloneAppHeight({ standalone: true, innerWidth: 1024, innerHeight: 1346, screenWidth: 1024, screenHeight: 1366 }), 1366, 'an iPad');
 
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`phone-remote: ${passes} passed, ${failures} failed`);

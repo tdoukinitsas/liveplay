@@ -132,7 +132,9 @@ html,
 body,
 #__nuxt {
   width: 100%;
-  height: 100%;
+  // --app-height: set only for an iPhone home-screen app, whose viewport iOS
+  // reports a status bar short (plugins/pwa.client.ts).
+  height: var(--app-height, 100%);
   overflow: hidden;
 }
 
@@ -141,7 +143,7 @@ body,
 // bar is never pushed under it; no rubber-band scrolling of the whole app, no
 // grey flash on tap, and form fields at 16px so iOS does not zoom into them.
 html.is-compact {
-  &, body, #__nuxt { height: 100dvh; }
+  &, body, #__nuxt { height: var(--app-height, 100dvh); }
   body {
     overscroll-behavior: none;
     -webkit-tap-highlight-color: transparent;
