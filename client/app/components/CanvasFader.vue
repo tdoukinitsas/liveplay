@@ -8,8 +8,11 @@
     label colours leaked from the UA stylesheet. Canvas gives us pixel-exact
     control of the track, thumb, drag math, and theming.
 
-    Interaction:
+    Interaction (Pointer Events, so mouse, pen and touch alike):
       • Click + vertical drag       → set value (coarse)
+      • Touch drag                  → relative only: a tap never jumps the
+                                      level, so brushing a live fader on a
+                                      phone changes nothing
       • Shift + drag                → fine adjust (¼ sensitivity)
       • Wheel                       → ±0.5 dB step
       • Double-click                → emit('reset')
@@ -18,7 +21,10 @@
     ref="hostRef"
     class="canvas-fader"
     :style="{ width: props.width + 'px' }"
-    @mousedown="onMouseDown"
+    @pointerdown="onPointerDown"
+    @pointermove="onPointerMove"
+    @pointerup="onPointerUp"
+    @pointercancel="onPointerUp"
     @dblclick="$emit('reset')"
     @wheel.prevent="onWheel"
   >
@@ -168,7 +174,8 @@ onUnmounted(() => {
 // position. Subsequent moves translate the *delta* into a dB delta over the
 // available track height. This avoids the "jumps to cursor" feel of an
 // absolute-position fader, and lets shift-drag scale sensitivity cleanly.
-let dragging   = false;
+// The pointer that owns the drag; a second finger is ignored, not averaged.
+let activePointer: number | null = null;
 let dragStartY = 0;
 let dragStartDb = 0;
 
@@ -178,17 +185,19 @@ function trackHeightPx(): number {
   return Math.max(1, host.clientHeight - 12); // matches padTop + padBottom
 }
 
-function onMouseDown(e: MouseEvent) {
-  if (e.button !== 0) return;
-  dragging = true;
+function onPointerDown(e: PointerEvent) {
+  if (e.button !== 0 || activePointer !== null) return;
+  activePointer = e.pointerId;
+  // Capture keeps the moves coming when the pointer leaves the strip, which
+  // is what the window listeners used to do for the mouse.
+  (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
   dragStartY = e.clientY;
   dragStartDb = props.db;
-  window.addEventListener('mousemove', onMouseMove);
-  window.addEventListener('mouseup', onMouseUp);
   // For a single click without drag, snap to clicked position. We use a
-  // tiny threshold: only snap if the click is far from the thumb.
+  // tiny threshold: only snap if the click is far from the thumb. Not for a
+  // finger: on a phone that would turn a brush past the fader into a jump.
   const host = hostRef.value;
-  if (host) {
+  if (host && e.pointerType !== 'touch') {
     const rect = host.getBoundingClientRect();
     const yInside = e.clientY - rect.top;
     const norm = 1 - (yInside - 6) / trackHeightPx();
@@ -201,8 +210,8 @@ function onMouseDown(e: MouseEvent) {
   }
 }
 
-function onMouseMove(e: MouseEvent) {
-  if (!dragging) return;
+function onPointerMove(e: PointerEvent) {
+  if (e.pointerId !== activePointer) return;
   const dy = dragStartY - e.clientY; // dragging up = positive
   const sens = e.shiftKey ? 0.25 : 1;
   const dbPerPx = (range.value / trackHeightPx()) * sens;
@@ -210,10 +219,10 @@ function onMouseMove(e: MouseEvent) {
   emit('input', nextDb);
 }
 
-function onMouseUp() {
-  dragging = false;
-  window.removeEventListener('mousemove', onMouseMove);
-  window.removeEventListener('mouseup', onMouseUp);
+function onPointerUp(e: PointerEvent) {
+  if (e.pointerId !== activePointer) return;
+  activePointer = null;
+  (e.currentTarget as HTMLElement).releasePointerCapture?.(e.pointerId);
 }
 
 function onWheel(e: WheelEvent) {

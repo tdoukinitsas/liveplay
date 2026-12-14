@@ -76,6 +76,7 @@ Each accepts an optional server executable path. Their default points at the Win
 | `users-e2e.js` | Profile pictures and account export/import; runs two servers (`LIVEPLAY_E2E_PORT`, default 4491, and the next port) from a temporary copy of the binary, so it never touches the real users file |
 | `user-prefs-e2e.js` | Profiles and restart; temporarily owns users and prefs |
 | `server-config-e2e.js` | Stored/effective configuration and lock; temporarily owns configuration |
+| `remote-access-e2e.js` | Phone remote: off by default, who may configure it, served UI, Host allow-list, pairing/lockout, the browser gate on REST and the socket, revoke and restart; temporarily owns `remote-access.json` (`LIVEPLAY_E2E_PORT` overrides port 4574; optional second argument: a real web root) |
 
 Run these serially. Read their setup/cleanup code before using a binary directory that contains real installation data.
 

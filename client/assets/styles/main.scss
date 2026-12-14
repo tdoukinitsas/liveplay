@@ -132,8 +132,37 @@ html,
 body,
 #__nuxt {
   width: 100%;
-  height: 100%;
+  // --app-height: set only for an iPhone home-screen app, whose viewport iOS
+  // reports a status bar short (plugins/pwa.client.ts).
+  height: var(--app-height, 100%);
   overflow: hidden;
+}
+
+// An iPhone home-screen app only (plugins/pwa.client.ts): something opaque and
+// fixed at the top edge, so iOS 26 draws the status bar area in the header's
+// colour instead of blurring the header. Under every modal (9000+), no taps.
+.status-bar-strip {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: env(safe-area-inset-top, 0px);
+  background-color: var(--color-surface);
+  z-index: 100;
+  pointer-events: none;
+}
+
+// Phones and small tablets (html.is-compact, set by useCompactLayout). The
+// dynamic viewport height follows a browser's collapsing toolbar, so the tab
+// bar is never pushed under it; no rubber-band scrolling of the whole app, no
+// grey flash on tap, and form fields at 16px so iOS does not zoom into them.
+html.is-compact {
+  &, body, #__nuxt { height: var(--app-height, 100dvh); }
+  body {
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  input, select, textarea { font-size: max(16px, 1em); }
 }
 
 body {

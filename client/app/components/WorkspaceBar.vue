@@ -15,7 +15,24 @@
     A pane in its own window is ON — it is showing, just not here — and says
     so with a small window glyph. Switching it off closes that window.
   -->
-  <div class="ws-bar" role="group" :aria-label="t('workspace.barLabel')" :class="{ 'ws-bar--icons': iconOnly }">
+  <!-- `deck`: the same bar as a phone's bottom tab bar. One pane at a time —
+       a tap EXPANDS that pane (the layout model's own one-pane state) rather
+       than toggling it, so there is never an empty workspace on a phone. -->
+  <nav v-if="deck" class="ws-bar ws-bar--deck" :aria-label="t('workspace.barLabel')">
+    <button
+      v-for="p in PANES"
+      :key="p.id"
+      type="button"
+      class="ws-tile"
+      :class="{ 'ws-tile--on': panes[p.id] }"
+      :aria-current="panes[p.id] ? 'page' : undefined"
+      @click="expandPane(p.id)"
+    >
+      <span class="ws-tile__icon"><span class="material-symbols-rounded">{{ p.icon }}</span></span>
+      <span class="ws-tile__label">{{ t(p.labelKey) }}</span>
+    </button>
+  </nav>
+  <div v-else class="ws-bar" role="group" :aria-label="t('workspace.barLabel')" :class="{ 'ws-bar--icons': iconOnly }">
     <button
       v-for="p in PANES"
       :key="p.id"
@@ -38,10 +55,10 @@
 <script setup lang="ts">
 import type { PaneId } from '~/composables/useWorkspaceLayout';
 
-defineProps<{ iconOnly?: boolean }>();
+defineProps<{ iconOnly?: boolean; deck?: boolean }>();
 
 const { t } = useLocalization();
-const { panes, isDetached, togglePane } = useWorkspaceLayout();
+const { panes, isDetached, togglePane, expandPane } = useWorkspaceLayout();
 
 const PANES: { id: PaneId; icon: string; labelKey: string }[] = [
   { id: 'playlist', icon: 'queue_music', labelKey: 'playlist.title' },
@@ -145,6 +162,34 @@ function tileTitle(p: { id: PaneId; labelKey: string }): string {
   font-weight: 600;
   line-height: 1.1;
   white-space: nowrap;
+}
+
+// Phone: a bottom tab bar, full width, thumb-sized, clear of the home
+// indicator. Three equal tabs; the lit one carries the accent bar on top.
+.ws-bar--deck {
+  border-radius: 0;
+  border-width: 1px 0 0;
+  padding: 0 0 env(safe-area-inset-bottom);
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+  background-color: var(--color-surface);
+  gap: 0;
+
+  .ws-tile {
+    flex: 1 1 0;
+    min-height: 56px;
+    border-radius: 0;
+    gap: 2px;
+    touch-action: manipulation;
+    &::after { top: 0; bottom: auto; left: 25%; right: 25%; height: 3px; }
+    &:hover { background-color: transparent; color: var(--color-text-secondary); }
+  }
+  .ws-tile--on, .ws-tile--on:hover {
+    color: var(--color-accent);
+    background-color: color-mix(in srgb, var(--color-accent) 10%, var(--color-surface));
+  }
+  .ws-tile__icon .material-symbols-rounded { font-size: 24px; }
+  .ws-tile__label { font-size: 12px; }
 }
 
 // Narrow header: icons only, square tiles. The title still names the pane.

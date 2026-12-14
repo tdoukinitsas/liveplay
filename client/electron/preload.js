@@ -203,10 +203,28 @@ contextBridge.exposeInMainWorld('electronAPI', {
     restart:   () => ipcRenderer.invoke('liveplay-server:restart'),
     shutdown:  () => ipcRenderer.invoke('liveplay-server:shutdown'),
     ensureRunning: () => ipcRenderer.invoke('liveplay-server:ensure-running'),
+    // [{ interface, address }] — this computer's IPv4 LAN addresses, for the
+    // phone-remote link and QR code.
+    getLanAddresses: () => ipcRenderer.invoke('liveplay-server:lan-addresses'),
     onStateChange: (callback) => {
       const listener = (_e, payload) => callback(payload);
       ipcRenderer.on('liveplay-server:state', listener);
       return () => ipcRenderer.removeListener('liveplay-server:state', listener);
+    },
+  },
+
+  // Phone remote away from the venue: cloudflared, run by the main process
+  // (electron/tunnel.js). The tunnel token goes in, never comes back out.
+  liveplayTunnel: {
+    get:       () => ipcRenderer.invoke('liveplay-tunnel:get'),
+    // { hostname?, token? } — token '' clears it.
+    setConfig: (cfg) => ipcRenderer.invoke('liveplay-tunnel:set-config', cfg),
+    start:     () => ipcRenderer.invoke('liveplay-tunnel:start'),
+    stop:      () => ipcRenderer.invoke('liveplay-tunnel:stop'),
+    onStatus: (callback) => {
+      const listener = (_e, payload) => callback(payload);
+      ipcRenderer.on('liveplay-tunnel:status', listener);
+      return () => ipcRenderer.removeListener('liveplay-tunnel:status', listener);
     },
   },
 

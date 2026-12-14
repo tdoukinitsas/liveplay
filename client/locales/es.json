@@ -10,6 +10,7 @@
   },
   "menu": {
     "file": "Archivo",
+    "edit": "Edición",
     "newProject": "Nuevo proyecto",
     "openProject": "Abrir proyecto",
     "openRecent": "Abrir reciente",
@@ -191,7 +192,8 @@
     "groupRouting": "Enrutamiento y timecode",
     "groupConnection": "Conexión",
     "sectionPlaybackIntro": "Cómo empiezan, se detienen y se enlazan los cues, y con qué ajustes empiezan los cues nuevos.",
-    "disableAutoVolumeAndTrimHelp": "Los cues nuevos conservan el nivel y la duración del archivo. Puede nivelar o recortar cualquier cue en su pestaña Reproducción."
+    "disableAutoVolumeAndTrimHelp": "Los cues nuevos conservan el nivel y la duración del archivo. Puede nivelar o recortar cualquier cue en su pestaña Reproducción.",
+    "sectionRemote": "Phone Remote"
   },
   "common": {
     "default": "predeterminado",
@@ -944,7 +946,9 @@
     "exitHint": "Mantenga presionado para salir del modo espectáculo",
     "noItems": "No hay elementos en este proyecto",
     "holdToStop": "Mantenga presionado para detener",
-    "holdToStopAll": "Mantenga presionado para detener todo"
+    "holdToStopAll": "Mantenga presionado para detener todo",
+    "follow": "Follow the show's Show Mode",
+    "followHelp": "On: this device enters and leaves Show Mode together with every other desk. Off: it keeps its own. Phones and tablets start with this off, in Show Mode."
   },
   "mixer": {
     "title": "Mezclador",
@@ -1174,7 +1178,8 @@
       "grHint": "Cuánto está reduciendo el limitador la salida en este momento",
       "ceiling": "Techo",
       "settingsHint": "Active o desactive el limitador en Configuración › Audio y medición. El techo lo define el destino de salida."
-    }
+    },
+    "phoneFineHint": "Tap for fine steps"
   },
   "migration": {
     "title": "Este proyecto se creó con una versión anterior de LivePlay y se ha actualizado.",
@@ -1715,7 +1720,6 @@
           "play-pause": "Pausar reproducción"
         },
         "tap": {
-          "keep": "No cambiar",
           "0": "Entrada analógica",
           "1": "Entrada analógica + mute",
           "2": "Entrada",
@@ -1726,7 +1730,8 @@
           "7": "Post-EQ + mute",
           "8": "Pre-fader",
           "9": "Pre-fader + mute",
-          "10": "Post-fader"
+          "10": "Post-fader",
+          "keep": "No cambiar"
         },
         "assign": {
           "0": "Main LR",
@@ -1743,5 +1748,78 @@
         }
       }
     }
+  },
+  "remote": {
+    "onlyHere": "Phone remote can only be set up on the computer running the server, or by an administrator.",
+    "enable": "Allow phones and tablets to control this show",
+    "noUi": "This server was started without the web interface (--web-root), so phones get nothing to open. The desktop app passes it automatically.",
+    "loopbackOnly": "The server only listens on {bind}, so no other device can reach it. Change “bind” on the Server pane.",
+    "groupConnect": "Connect a Phone",
+    "qrLabel": "QR code for {url}",
+    "address": "Address",
+    "noAddress": "No network address found for this computer.",
+    "addressHelp": "Scan the code or type the address on the phone. It must be on the same network as this computer.",
+    "groupAdvanced": "Behind a Reverse Proxy",
+    "allowedHosts": "Extra host names",
+    "allowedHostsHelp": "One per line. While phone remote is on, the server only answers to IP addresses, localhost and this computer's names ({names}). Add the name a proxy uses.",
+    "save": "Save",
+    "intro": "Run the show from a phone or tablet on the same network. The phone opens this server's address in its browser.",
+    "enableHelp": "Off by default. While it is on, any phone or tablet on this network that opens the address can run the show. It cannot change server settings, accounts or files.",
+    "accountsOn": "Accounts are on: phones sign in with an account.",
+    "accountsOff": "There is no PIN: anyone on this network who opens the address can run the show. To make each phone sign in, set up accounts."
+  },
+  "tunnel": {
+    "group": "Away from the venue",
+    "desktopOnly": "The tunnel is run by the LivePlay app on the computer that runs the audio server.",
+    "hostname": "Public host name",
+    "token": "Tunnel token",
+    "tokenPlaceholder": "Paste the token from the Cloudflare dashboard",
+    "tokenSaved": "Saved (encrypted). Paste a new one to replace it.",
+    "tokenHelp": "Stored encrypted with this computer's keychain and never shown again.",
+    "forgetToken": "Forget token",
+    "start": "Start tunnel",
+    "stop": "Stop tunnel",
+    "statusOff": "Off",
+    "statusDownloading": "Downloading cloudflared {version} … {percent} %",
+    "statusStarting": "Connecting to Cloudflare …",
+    "statusOnline": "Online at",
+    "statusRestarting": "Restarting: {reason}",
+    "notSynced": "The audio server has not taken the tunnel's address yet. With accounts on, open this pane signed in as an administrator.",
+    "runningHelp": "While the tunnel runs this computer does not go to sleep. It stops when LivePlay quits and starts again with LivePlay.",
+    "awayTitle": "Away from the venue",
+    "awayButton": "Continue away from the venue",
+    "viaTunnelNote": "Connected through the internet (Cloudflare Tunnel).",
+    "reason": {
+      "remoteMode": "The tunnel only runs next to this computer's own audio server (Local mode).",
+      "namedIncomplete": "Enter the host name and the token first.",
+      "unverified": "This LivePlay build has no checksum for cloudflared, so it will not run it.",
+      "unsupported": "Cloudflare offers no cloudflared for this computer.",
+      "download": "cloudflared could not be downloaded. Check the internet connection.",
+      "badToken": "Cloudflare refused the token. Copy it again from the dashboard.",
+      "network": "Cloudflare is not reachable from here.",
+      "exited": "cloudflared stopped unexpectedly.",
+      "serverDown": "Waiting for the audio server."
+    },
+    "warning": {
+      "noRoute": "Cloudflare has no public host name {host} on this tunnel, so phones get an error. In the Cloudflare dashboard, add it to the tunnel with type HTTP and URL {expected}.",
+      "wrongService": "In the Cloudflare dashboard, {host} points at {service}, so phones get error 502. Change it to type HTTP and URL {expected} (not HTTPS).",
+      "originUnreachable": "A request reached this computer but not LivePlay's audio server at {service} (error 502). In the Cloudflare dashboard, {host} should point at type HTTP, URL {expected}."
+    },
+    "intro": "A Cloudflare Tunnel makes this computer reachable from the internet, so phones keep working on mobile data. It only works with accounts: every phone signs in with one. No router port has to be opened.",
+    "awayHelp": "The show computer runs a tunnel, so this phone can keep working on mobile data. Open the internet address and sign in there with your account.",
+    "needsAccounts": "The tunnel only works with accounts, so nobody gets in through the internet without signing in. Set up an account first.",
+    "needsAccountsRunning": "Accounts are off, so the tunnel lets nobody in. Set up an account, or stop the tunnel.",
+    "openAccounts": "Open Accounts",
+    "qrHelp": "Scan with the phone's camera, then sign in with an account. The code holds the address only.",
+    "namedHelp": "You need a Cloudflare account with your own domain. Create a tunnel in the Cloudflare dashboard (Zero Trust → Networks → Tunnels) with a public host name whose service is type HTTP, URL localhost:{port}, then enter that host name and the tunnel's token here. The address stays the same every time.",
+    "noSecureStorage": "This computer has no secure storage for the token, so the tunnel cannot be used here."
+  },
+  "tunnelLock": {
+    "title": "Set Up an Account First",
+    "message": "You opened LivePlay through the internet. That only works once LivePlay has accounts, so that nobody can get in from afar without signing in.",
+    "stepAccount": "On the show computer, open Settings → Accounts and create an account.",
+    "stepReload": "Then tap Check again and sign in with it.",
+    "checkAgain": "Check again",
+    "hint": "On the venue Wi-Fi, the local address works without an account."
   }
 }

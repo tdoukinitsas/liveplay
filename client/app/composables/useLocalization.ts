@@ -7,9 +7,47 @@ const availableLocalesData = ref<Array<{ code: string; name: string; direction: 
 // IPC on every invocation, which saturates the IPC channel and starves
 // other async work in the renderer (e.g. fetch body reads from the server).
 let _loadLocalesPromise: Promise<void> | null = null;
+
+// A browser (phone remote) has no main process to ask. The locale files are
+// bundled instead: a tiny eager index of each file's _metadata for the
+// language list, and one lazy chunk per locale, so a phone downloads English
+// (the fallback) and the language it shows, not all 2 MB of them.
+// The `?meta` query makes the index a module of its own: without it, the eager
+// import and the lazy ones are the same module and every locale lands in the
+// entry chunk.
+const bundledMeta = import.meta.glob('../../locales/*.json',
+  { eager: true, import: '_metadata', query: '?meta' }) as Record<string, { nativeName?: string; direction?: string }>;
+const bundledLoaders = import.meta.glob('../../locales/*.json',
+  { import: 'default' }) as Record<string, () => Promise<any>>;
+const codeOf = (file: string) => file.replace(/^.*\/([^/]+)\.json(\?.*)?$/, '$1');
+
+const loadBundledLocale = async (code: string): Promise<void> => {
+  if (locales.value[code]) return;
+  const file = Object.keys(bundledLoaders).find((f) => codeOf(f) === code);
+  if (!file) return;
+  try {
+    locales.value[code] = await bundledLoaders[file]!();
+  } catch (error) {
+    console.error(`Failed to load locale ${code}:`, error);
+  }
+};
+
 const loadLocales = async (): Promise<void> => {
-  if (!import.meta.client || !(window as any).electronAPI) return;
+  if (!import.meta.client) return;
   if (_loadLocalesPromise) return _loadLocalesPromise;
+  if (!(window as any).electronAPI) {
+    _loadLocalesPromise = (async () => {
+      availableLocalesData.value = Object.entries(bundledMeta).map(([file, meta]) => ({
+        code: codeOf(file),
+        name: meta?.nativeName || codeOf(file),
+        direction: meta?.direction || 'ltr',
+      }));
+      let stored = 'en';
+      try { stored = localStorage.getItem('liveplay-locale') || 'en'; } catch { /* private mode */ }
+      await Promise.all([loadBundledLocale('en'), loadBundledLocale(stored)]);
+    })();
+    return _loadLocalesPromise;
+  }
   _loadLocalesPromise = (async () => {
     try {
       const localesList = await (window as any).electronAPI.getAvailableLocales();
@@ -30,6 +68,8 @@ const loadLocales = async (): Promise<void> => {
   return _loadLocalesPromise;
 };
 
+let _watchingLocale = false;
+
 // Dynamically build available locales from loaded data
 export const availableLocales = computed(() => availableLocalesData.value);
 
@@ -39,6 +79,11 @@ export const useLocalization = () => {
   // Initialize locales on first use
   if (import.meta.client && Object.keys(locales.value).length === 0) {
     loadLocales();
+  }
+  // In a browser each locale is its own chunk: fetch one when it is chosen.
+  if (import.meta.client && !(window as any).electronAPI && !_watchingLocale) {
+    _watchingLocale = true;
+    watch(currentLocale, (code) => { void loadBundledLocale(code); }, { immediate: true });
   }
 
   // Walk a dotted key through one locale's tree. Returns null when the key

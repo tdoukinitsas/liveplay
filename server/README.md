@@ -56,11 +56,16 @@ All current server-config fields require a restart. The settings API distinguish
 | `--master-ceiling-db` | `LIVEPLAY_MASTER_CEILING_DB` | -0.3 dB |
 | `--fs-root` (repeatable) | `LIVEPLAY_FS_ROOTS` | No configured roots |
 | `--cors-origin` | `LIVEPLAY_CORS_ORIGIN` | `*` |
+| `--web-root` | None | None (no UI served) |
 | `--verbose`, `-v` | None | false |
 | `--lock-server-config` | `LIVEPLAY_LOCK_SERVER_CONFIG` | false |
 | `--silent` | None | false |
 
 `--silent` runs the server without a console window and puts an icon in the system tray (the menu bar on macOS) instead. The icon belongs to the server, so it stays while the server runs even after the desktop app quits. Its menu shows the port and PID and has Show console, Open log folder and Stop server. On Windows, Show console brings the real console back (Hide console releases it again). On macOS and Linux it opens the live log in a terminal. On Linux the icon needs `libayatana-appindicator3` (or `libappindicator3`) and a desktop session; without them the server runs headless and logs why. The desktop app passes `--silent` when **Settings → Server → Run the server silently in the system tray** is on, or when the app itself is started with `--silent`.
+
+`--web-root` names a renderer build (`client/.output/public`) for phone remote; the desktop app passes its own. The server serves it only while phone remote is switched on (**Settings → Phone Remote**, state in `remote-access.json` in the data directory): every non-`/api` GET falls back to its `index.html`, and nothing outside the directory is served. While phone remote is on, requests whose Host is not an IP address, `localhost`, one of this machine's names or an allowed host are refused, and a browser on another device can run the show but, while accounts are off, never reaches the Server tier (settings, accounts, files) — there is no PIN; turn accounts on to make each phone sign in. See the [README](../README.md#phone-remote) and the API reference's `/api/remote` routes.
+
+A request that came through a Cloudflare Tunnel (it carries `Cf-Connecting-Ip` or `Cf-Ray`, or its Host is the tunnel host the desktop app set with `PATCH /api/remote {tunnelHost}`) is served only while accounts are on, and then always needs an account, with or without a web Origin. With accounts off the tunnel answers `/api/health`, `/api/auth/*` status and login, `/api/remote/status` and the renderer's files, so the page can say “set up an account first”, and refuses everything else (403); its WebSocket is refused too. With phone remote off, every tunnel request is refused.
 
 Environment root lists use `;` on Windows and `:` elsewhere. In JSON, `fsRoots` is an array. `lockServerConfig` is a launch/file setting, not an API-writable field; when enabled, it blocks configuration edits even by administrators. It does not lock every other server operation.
 

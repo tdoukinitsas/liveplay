@@ -183,6 +183,7 @@ add_executable(liveplay-server
     src/core/project_state.cpp
     src/core/output_map.cpp
     src/core/user_store.cpp
+    src/core/remote_access.cpp
     src/core/secrets.cpp
     src/core/user_prefs.cpp
     src/core/server_config.cpp
@@ -326,6 +327,24 @@ if(LIVEPLAY_BUILD_TESTS)
         target_link_libraries(liveplay-secrets-tests PRIVATE sodium Threads::Threads)
     endif()
     add_test(NAME secrets COMMAND liveplay-secrets-tests)
+
+    # Phone remote: off by default, PIN rules, lockout per address and across
+    # addresses, device tokens (revoke, idle expiry, never stored), the Host
+    # allow-list and the origin helpers the gate uses.
+    add_executable(liveplay-remote-access-tests
+        tests/remote_access_test.cpp
+        src/core/remote_access.cpp
+    )
+    target_include_directories(liveplay-remote-access-tests
+        PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include
+    )
+    target_link_libraries(liveplay-remote-access-tests PRIVATE nlohmann_json::nlohmann_json)
+    if(TARGET unofficial-sodium::sodium)
+        target_link_libraries(liveplay-remote-access-tests PRIVATE unofficial-sodium::sodium Threads::Threads)
+    elseif(TARGET sodium)
+        target_link_libraries(liveplay-remote-access-tests PRIVATE sodium Threads::Threads)
+    endif()
+    add_test(NAME remote_access COMMAND liveplay-remote-access-tests)
 
     # Mixer strip gain / fade envelope (peek vs. advance).
     # Also covers the PFL monitor taps, which is why limiter.cpp is here: it

@@ -1,0 +1,588 @@
+// =====================================================================
+// tunnel.js — phone remote away from the venue, over a Cloudflare Tunnel
+// ---------------------------------------------------------------------
+// The desktop app runs Cloudflare's `cloudflared` next to the audio server so
+// a phone can reach the show from anywhere. Only the operator's own named
+// tunnel (Cloudflare dashboard → Zero Trust → Networks → Tunnels), run with
+// its token, at the operator's own host name, e.g. remote.example.org: the
+// same address every time, so phones stay signed in across restarts.
+// Cloudflare's account-less "quick" tunnels (a random *.trycloudflare.com
+// address per start) are deliberately not offered.
+//
+// What this module does NOT decide is who gets in. The server does: every
+// request through the tunnel needs an account, and while accounts are off
+// nothing but the sign-in page gets through
+// (server/include/liveplay/core/remote_access.hpp). This module only keeps the
+// pipe up and tells the server the tunnel's host name (PATCH /api/remote
+// {tunnelHost}), which the server needs for its Host allow-list.
+//
+// cloudflared itself is downloaded on first use from Cloudflare's GitHub
+// releases and checked against the SHA-256 pinned in cloudflared-release.json
+// (written by scripts/update-cloudflared.js). Nothing runs that does not match.
+// Kept in userData, one folder per version.
+//
+// It is a child of the app: it stops when LivePlay quits and starts again
+// when LivePlay starts if it was on. While it runs the computer is kept awake
+// (powerSaveBlocker), and if cloudflared dies it is restarted with a backoff.
+//
+// The tunnel's token is a credential: stored only encrypted with the
+// OS keychain (Electron safeStorage), handed to cloudflared in its
+// environment (not its command line, which other users can list), and never
+// sent back to the renderer.
+// =====================================================================
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const http = require('http');
+const https = require('https');
+const crypto = require('crypto');
+const { spawn, execFile } = require('child_process');
+const { EventEmitter } = require('events');
+
+const DOWNLOAD_BASE = 'https://github.com/cloudflare/cloudflared/releases/download';
+
+// Release asset per platform. Windows on ARM runs the x64 build (Cloudflare
+// ships no arm64 Windows binary).
+const ASSETS = {
+  'darwin-arm64': 'cloudflared-darwin-arm64.tgz',
+  'darwin-x64': 'cloudflared-darwin-amd64.tgz',
+  'linux-x64': 'cloudflared-linux-amd64',
+  'linux-arm64': 'cloudflared-linux-arm64',
+  'win32-x64': 'cloudflared-windows-amd64.exe',
+};
+
+function assetKey(platform, arch) {
+  if (platform === 'win32') return 'win32-x64';
+  return `${platform}-${arch}`;
+}
+
+// What to download for this computer, or null if Cloudflare has nothing.
+function assetFor(release, platform, arch) {
+  const key = assetKey(platform, arch);
+  const file = ASSETS[key];
+  if (!file || !release || !release.version) return null;
+  return {
+    key,
+    file,
+    url: `${DOWNLOAD_BASE}/${release.version}/${file}`,
+    sha256: (release.sha256 && release.sha256[key]) || '',
+    archive: file.endsWith('.tgz'),
+    exe: platform === 'win32' ? 'cloudflared.exe' : 'cloudflared',
+  };
+}
+
+// cloudflared logs this once per edge connection it holds.
+function isConnectedLine(text) {
+  return /Registered tunnel connection/i.test(String(text || ''));
+}
+
+// The tunnel's routes come from the Cloudflare dashboard, not from us, and
+// cloudflared logs them when it gets them:
+//   INF Updated to new configuration config="{\"ingress\":[{\"hostname\":\"a.example.org\",\"service\":\"http://localhost:4480\"},…]}" version=3
+// The service routed for `hostname`; null when no route names it; undefined
+// when the line is not that one.
+function ingressServiceFor(line, hostname) {
+  const m = /Updated to new configuration config="((?:[^"\\]|\\.)*)"/.exec(String(line || ''));
+  if (!m) return undefined;
+  let cfg;
+  try { cfg = JSON.parse(JSON.parse(`"${m[1]}"`)); } catch { return undefined; }
+  const host = String(hostname || '').toLowerCase();
+  for (const rule of Array.isArray(cfg?.ingress) ? cfg.ingress : []) {
+    const h = typeof rule?.hostname === 'string' ? rule.hostname.toLowerCase() : '';
+    if (!h) continue;
+    if (h === host || (h.startsWith('*.') && host.endsWith(h.slice(1)))) return String(rule.service ?? '');
+  }
+  return null;
+}
+
+// Whether a route's service is this computer's audio server. Plain HTTP only:
+// an https:// service makes cloudflared speak TLS to a server that does not.
+function serviceIsLocal(service, port) {
+  const m = /^http:\/\/(localhost|127\.0\.0\.1|\[::1\]):(\d+)\/?$/i.exec(String(service || '').trim());
+  return !!m && Number(m[2]) === Number(port);
+}
+
+// A request cloudflared could not pass on, which Cloudflare answers with 502:
+//   ERR error="Unable to reach the origin service. …: dial tcp [::1]:4480: connect: connection refused" … originService=http://localhost:4480
+function originFailure(line) {
+  const s = String(line || '');
+  if (!/Unable to reach the origin service/i.test(s)) return null;
+  const m = /originService=(\S+)/.exec(s);
+  return { service: m ? m[1] : null };
+}
+
+// A host name typed by the operator: scheme, path and port dropped, lower
+// case. '' unless it is a plausible DNS name (never an IP: a tunnel has a name).
+function normalizeHostname(input) {
+  let s = String(input || '').trim().toLowerCase();
+  s = s.replace(/^[a-z][a-z0-9+.-]*:\/\//, '');
+  s = s.split(/[/?#]/)[0];
+  s = s.replace(/:\d+$/, '').replace(/\.$/, '');
+  const label = '[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?';
+  const ok = s.length <= 253 && new RegExp(`^(?:${label}\\.)+[a-z]{2,63}$`).test(s);
+  return ok ? s : '';
+}
+
+function hostOf(url) {
+  try { return new URL(url).hostname.toLowerCase(); } catch { return ''; }
+}
+
+// 2 s, 4 s, 8 s … up to a minute between restarts.
+function backoffMs(attempt) {
+  return Math.min(60000, 2000 * 2 ** Math.max(0, attempt));
+}
+
+// Download `url` to `dest`, following redirects, hashing as it streams. The
+// file only appears at `dest` if its SHA-256 is `sha256`.
+function downloadVerified(url, dest, sha256, { onProgress, redirects = 5, timeoutMs = 60000 } = {}) {
+  return new Promise((resolve, reject) => {
+    const req = https.get(url, { headers: { 'User-Agent': 'LivePlay' }, timeout: timeoutMs }, (res) => {
+      const { statusCode, headers } = res;
+      if (statusCode >= 300 && statusCode < 400 && headers.location) {
+        res.resume();
+        if (redirects <= 0) { reject(new Error('too many redirects')); return; }
+        const next = new URL(headers.location, url).toString();
+        downloadVerified(next, dest, sha256, { onProgress, redirects: redirects - 1, timeoutMs })
+          .then(resolve, reject);
+        return;
+      }
+      if (statusCode !== 200) {
+        res.resume();
+        reject(new Error(`HTTP ${statusCode}`));
+        return;
+      }
+      const total = Number(headers['content-length']) || 0;
+      let got = 0;
+      const hash = crypto.createHash('sha256');
+      const tmp = `${dest}.download`;
+      const file = fs.createWriteStream(tmp);
+      const fail = (err) => { file.destroy(); fs.rm(tmp, { force: true }, () => reject(err)); };
+      res.on('data', (chunk) => {
+        hash.update(chunk);
+        got += chunk.length;
+        if (onProgress && total) onProgress(got / total);
+      });
+      res.on('error', fail);
+      file.on('error', fail);
+      file.on('finish', () => {
+        file.close((closeErr) => {
+          if (closeErr) { fail(closeErr); return; }
+          const digest = hash.digest('hex');
+          if (digest !== String(sha256).toLowerCase()) {
+            fail(new Error(`checksum mismatch (got ${digest})`));
+            return;
+          }
+          try { fs.renameSync(tmp, dest); resolve(); } catch (e) { fail(e); }
+        });
+      });
+      res.pipe(file);
+    });
+    req.on('error', reject);
+    req.on('timeout', () => req.destroy(new Error('download timed out')));
+  });
+}
+
+function execFileP(cmd, args) {
+  return new Promise((resolve, reject) => {
+    execFile(cmd, args, { windowsHide: true }, (err, stdout, stderr) => {
+      if (err) reject(new Error(String(stderr || err.message).trim())); else resolve(stdout);
+    });
+  });
+}
+
+// ---------------------------------------------------------------------
+// The manager
+// ---------------------------------------------------------------------
+class TunnelManager extends EventEmitter {
+  // dir           userData folder for binaries and the config
+  // release       contents of cloudflared-release.json
+  // safeStorage   Electron safeStorage (token encryption)
+  // powerSaveBlocker  Electron powerSaveBlocker (optional)
+  // getServer     () => ({ local: bool, port: number }) — the audio server
+  constructor({ dir, release, safeStorage, powerSaveBlocker, getServer,
+                platform = process.platform, arch = process.arch, log = console } = {}) {
+    super();
+    this.dir = dir;
+    this.release = release;
+    this.safeStorage = safeStorage;
+    this.powerSaveBlocker = powerSaveBlocker;
+    this.getServer = getServer;
+    this.platform = platform;
+    this.arch = arch;
+    this.log = log;
+    this.configPath = path.join(dir, 'liveplay-tunnel.json');
+    this.config = this._readConfig();
+    this.proc = null;
+    this.stopping = false;
+    this.attempt = 0;
+    this.retryTimer = null;
+    this.blockerId = null;
+    this.lines = [];
+    this.state = { status: 'off', url: null, host: null, error: null, progress: null, serverSynced: false,
+                   warning: null };
+    this.warningTimer = null;
+  }
+
+  // ---- config ---------------------------------------------------------
+  _readConfig() {
+    try {
+      const c = JSON.parse(fs.readFileSync(this.configPath, 'utf-8'));
+      // A file from when quick tunnels were offered may still say
+      // mode: 'quick'; it is dropped on the next save. Such a tunnel had no
+      // host name or token, so it stays off ('namedIncomplete') until both
+      // are entered.
+      return {
+        enabled: c.enabled === true,
+        hostname: normalizeHostname(c.hostname),
+        token: typeof c.token === 'string' ? c.token : '',
+      };
+    } catch {
+      return { enabled: false, hostname: '', token: '' };
+    }
+  }
+
+  _writeConfig() {
+    fs.mkdirSync(this.dir, { recursive: true });
+    const tmp = `${this.configPath}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(this.config, null, 2), { mode: 0o600 });
+    fs.renameSync(tmp, this.configPath);
+  }
+
+  // What the renderer may see: never the token.
+  publicConfig() {
+    const { enabled, hostname, token } = this.config;
+    return { enabled, hostname, hasToken: !!token, canStoreToken: this._canEncrypt() };
+  }
+
+  snapshot() {
+    return { ...this.state, config: this.publicConfig(), version: this.release?.version || null,
+             verified: !!assetFor(this.release, this.platform, this.arch)?.sha256 };
+  }
+
+  _canEncrypt() {
+    try { return !!this.safeStorage && this.safeStorage.isEncryptionAvailable(); } catch { return false; }
+  }
+
+  _token() {
+    if (!this.config.token) return '';
+    try { return this.safeStorage.decryptString(Buffer.from(this.config.token, 'base64')); } catch { return ''; }
+  }
+
+  // { hostname?, token? } — token: a string sets it, '' clears it,
+  // undefined keeps it. Changing what runs restarts a running tunnel.
+  async setConfig(patch = {}) {
+    const next = { ...this.config };
+    if (patch.hostname !== undefined) {
+      const h = normalizeHostname(patch.hostname);
+      if (patch.hostname && !h) throw new Error('hostname: expected a host name like remote.example.org');
+      next.hostname = h;
+    }
+    if (patch.token !== undefined) {
+      const t = String(patch.token || '').trim();
+      if (!t) next.token = '';
+      else {
+        if (!/^[A-Za-z0-9+/=_-]{20,4096}$/.test(t)) throw new Error('token: expected the tunnel token from the Cloudflare dashboard');
+        if (!this._canEncrypt()) throw new Error('token: this computer has no secure storage for it');
+        next.token = this.safeStorage.encryptString(t).toString('base64');
+      }
+    }
+    const changed = next.hostname !== this.config.hostname || next.token !== this.config.token;
+    this.config = next;
+    this._writeConfig();
+    if (changed && this.config.enabled) await this._restart();
+    this._emit();
+    return this.snapshot();
+  }
+
+  // ---- lifecycle --------------------------------------------------------
+  async start() {
+    this.config.enabled = true;
+    this._writeConfig();
+    this.attempt = 0;
+    await this._run();
+    return this.snapshot();
+  }
+
+  async stop() {
+    this.config.enabled = false;
+    this._writeConfig();
+    await this._halt({ clearServer: true });
+    this._setWarning(null);
+    this._set({ status: 'off', url: null, host: null, error: null, progress: null });
+    return this.snapshot();
+  }
+
+  // At app start: bring the tunnel back if it was on.
+  autostart() {
+    if (this.config.enabled) void this._run();
+  }
+
+  // App quitting: stop the child; tell the server the address is gone.
+  async shutdown() {
+    await this._halt({ clearServer: true });
+  }
+
+  // The process is exiting (app.exit skips quit events): end cloudflared now,
+  // synchronously, so it does not outlive the app.
+  killNow() {
+    const proc = this.proc;
+    this.proc = null;
+    if (proc) { try { proc.kill(); } catch { /* gone */ } }
+  }
+
+  async _restart() {
+    await this._halt({ clearServer: true });
+    this.attempt = 0;
+    await this._run();
+  }
+
+  async _halt({ clearServer }) {
+    if (this.retryTimer) { clearTimeout(this.retryTimer); this.retryTimer = null; }
+    const proc = this.proc;
+    this.proc = null;
+    if (proc) {
+      this.stopping = true;
+      await new Promise((resolve) => {
+        const done = () => resolve();
+        proc.once('exit', done);
+        try { proc.kill(); } catch { resolve(); }
+        setTimeout(() => { try { proc.kill('SIGKILL'); } catch { /* gone */ } resolve(); }, 3000);
+      });
+      this.stopping = false;
+    }
+    this._unblockSleep();
+    if (clearServer && this.state.serverSynced !== null) await this._syncServer('');
+  }
+
+  _scheduleRetry(reason) {
+    if (!this.config.enabled || this.retryTimer) return;
+    const wait = backoffMs(this.attempt++);
+    this._set({ status: 'restarting', error: reason, url: null });
+    this.retryTimer = setTimeout(() => { this.retryTimer = null; void this._run(); }, wait);
+  }
+
+  async _run() {
+    if (this.proc || this.retryTimer) return;
+    if (!this.config.enabled) return;
+    const server = this.getServer();
+    if (!server || !server.local) {
+      this._set({ status: 'error', error: 'remoteMode' });
+      return;
+    }
+    if (!this.config.hostname || !this._token()) {
+      this._set({ status: 'error', error: 'namedIncomplete' });
+      return;
+    }
+    if (!(await this._serverUp(server.port))) {
+      this._scheduleRetry('serverDown');
+      return;
+    }
+    let bin;
+    try {
+      bin = await this._ensureBinary();
+    } catch (e) {
+      this.log.warn('[tunnel] cloudflared unavailable:', e.message);
+      this._set({ status: 'error', error: e.code || 'download', detail: e.message, progress: null });
+      return;
+    }
+    this._spawn(bin, server.port);
+  }
+
+  _spawn(bin, port) {
+    const emptyConfig = path.join(this.dir, 'cloudflared', 'empty-config.yml');
+    try { fs.writeFileSync(emptyConfig, '{}\n'); } catch { /* best effort */ }
+    // --config: an empty file, so a ~/.cloudflared/config.yml the operator
+    // has for something else cannot redirect this tunnel. Its routes come
+    // from the dashboard.
+    const args = ['tunnel', '--no-autoupdate', '--config', emptyConfig, 'run'];
+    const env = { ...process.env, TUNNEL_TOKEN: this._token() };
+
+    this.lines = [];
+    this._set({ status: 'starting', url: null, host: null, error: null, progress: null });
+    const proc = spawn(bin, args, { env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    this.proc = proc;
+    this._blockSleep();
+
+    const startTimer = setTimeout(() => {
+      if (this.proc === proc && this.state.status === 'starting') {
+        this.log.warn('[tunnel] no connection after 45 s; restarting cloudflared');
+        try { proc.kill(); } catch { /* gone */ }
+      }
+    }, 45000);
+
+    this._setWarning(null);
+    const onText = (buf) => {
+      const text = buf.toString();
+      for (const line of text.split(/\r?\n/)) {
+        if (!line.trim()) continue;
+        this.lines.push(line.trim());
+        this._watchRoute(line, port);
+      }
+      if (this.lines.length > 40) this.lines.splice(0, this.lines.length - 40);
+      if (isConnectedLine(text) && this.state.status !== 'online') {
+        void this._online(`https://${this.config.hostname}`);
+      }
+    };
+    proc.stdout.on('data', onText);
+    proc.stderr.on('data', onText);
+    proc.on('error', (e) => this.log.warn('[tunnel] cloudflared failed to start:', e.message));
+    proc.on('exit', (code) => {
+      clearTimeout(startTimer);
+      if (this.proc === proc) this.proc = null;
+      if (this.stopping || !this.config.enabled) return;
+      this.log.warn(`[tunnel] cloudflared exited (${code}); last output:\n${this.lines.slice(-8).join('\n')}`);
+      this._unblockSleep();
+      // It comes back at the same address, so the server's copy stays.
+      this._scheduleRetry(this._diagnose());
+    });
+  }
+
+  // Running, but would a phone get through? Says why not when cloudflared
+  // shows it: the dashboard routes the host name somewhere else (or nowhere),
+  // or a request just failed to reach the audio server (a 502 on the phone).
+  _watchRoute(line, port) {
+    const expected = `http://127.0.0.1:${port}`;
+    const host = this.config.hostname;
+    const service = ingressServiceFor(line, host);
+    if (service !== undefined) {
+      this._setWarning(service !== null && serviceIsLocal(service, port) ? null
+        : { code: service === null ? 'noRoute' : 'wrongService', service, host, expected });
+      return;
+    }
+    const failed = originFailure(line);
+    if (!failed) return;
+    // A wrong route already says why; this one is for a route that looks right.
+    const code = this.state.warning?.code;
+    if (code === 'noRoute' || code === 'wrongService') return;
+    this._setWarning({ code: 'originUnreachable', service: failed.service, host, expected });
+    // Passing: the audio server may only have been restarting. Clear it once
+    // two minutes go by without another.
+    this.warningTimer = setTimeout(() => { this.warningTimer = null; this._setWarning(null); }, 120_000);
+    this.warningTimer.unref?.();
+  }
+
+  _setWarning(warning) {
+    if (this.warningTimer) { clearTimeout(this.warningTimer); this.warningTimer = null; }
+    if (JSON.stringify(warning) === JSON.stringify(this.state.warning)) return;
+    this._set({ warning });
+  }
+
+  // A one-word reason the UI can translate, from what cloudflared said.
+  _diagnose() {
+    const tail = this.lines.slice(-12).join('\n');
+    if (/Unauthorized|invalid token|Invalid tunnel secret|provided token is invalid/i.test(tail)) return 'badToken';
+    if (/no such host|dial tcp|connection refused|timeout|failed to connect/i.test(tail)) return 'network';
+    return 'exited';
+  }
+
+  async _online(url) {
+    this.attempt = 0;
+    const host = hostOf(url);
+    this._set({ status: 'online', url, host, error: null });
+    await this._syncServer(host);
+  }
+
+  // ---- the audio server -------------------------------------------------
+  _serverUp(port) {
+    return new Promise((resolve) => {
+      const req = http.get({ host: '127.0.0.1', port, path: '/api/health', timeout: 1500 }, (res) => {
+        res.resume();
+        resolve(res.statusCode === 200);
+      });
+      req.on('error', () => resolve(false));
+      req.on('timeout', () => { req.destroy(); resolve(false); });
+    });
+  }
+
+  // PATCH /api/remote {tunnelHost} as this machine (loopback, no forwarding
+  // headers). With accounts on that needs an administrator; then the renderer,
+  // signed in, does it instead (serverSynced: false tells it to).
+  _syncServer(host) {
+    const server = this.getServer();
+    if (!server || !server.local) return Promise.resolve(false);
+    const body = JSON.stringify({ tunnelHost: host || null });
+    return new Promise((resolve) => {
+      const req = http.request({
+        host: '127.0.0.1', port: server.port, path: '/api/remote', method: 'PATCH', timeout: 3000,
+        headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) },
+      }, (res) => {
+        res.resume();
+        const ok = res.statusCode === 200;
+        if (!ok) this.log.warn(`[tunnel] server did not take the tunnel host (HTTP ${res.statusCode})`);
+        if (host) this._set({ serverSynced: ok });
+        resolve(ok);
+      });
+      req.on('error', () => { if (host) this._set({ serverSynced: false }); resolve(false); });
+      req.on('timeout', () => { req.destroy(); });
+      req.end(body);
+    });
+  }
+
+  // ---- cloudflared on disk ---------------------------------------------
+  async _ensureBinary() {
+    const asset = assetFor(this.release, this.platform, this.arch);
+    if (!asset) throw Object.assign(new Error(`no cloudflared for ${this.platform}-${this.arch}`), { code: 'unsupported' });
+    if (!/^[0-9a-f]{64}$/i.test(asset.sha256)) {
+      throw Object.assign(new Error(`cloudflared ${this.release.version} has no pinned checksum for ${asset.key}; run scripts/update-cloudflared.js`), { code: 'unverified' });
+    }
+    const home = path.join(this.dir, 'cloudflared', this.release.version);
+    const bin = path.join(home, asset.exe);
+    const stamp = path.join(home, '.verified');
+    if (fs.existsSync(bin) && fs.existsSync(stamp) &&
+        fs.readFileSync(stamp, 'utf-8').trim() === asset.sha256.toLowerCase()) return bin;
+
+    fs.mkdirSync(home, { recursive: true });
+    const download = path.join(home, asset.file);
+    this._set({ status: 'downloading', progress: 0, error: null });
+    await downloadVerified(asset.url, download, asset.sha256, {
+      onProgress: (p) => this._set({ progress: Math.round(p * 100) / 100 }),
+    });
+    if (asset.archive) {
+      await execFileP('tar', ['-xzf', download, '-C', home]);
+      fs.rmSync(download, { force: true });
+    } else if (download !== bin) {
+      fs.renameSync(download, bin);
+    }
+    if (this.platform !== 'win32') fs.chmodSync(bin, 0o755);
+    fs.writeFileSync(stamp, asset.sha256.toLowerCase());
+    this._set({ progress: null });
+    return bin;
+  }
+
+  // ---- misc -----------------------------------------------------------
+  _blockSleep() {
+    if (this.blockerId !== null || !this.powerSaveBlocker) return;
+    try { this.blockerId = this.powerSaveBlocker.start('prevent-app-suspension'); } catch { /* fine */ }
+  }
+
+  _unblockSleep() {
+    if (this.blockerId === null || !this.powerSaveBlocker) return;
+    try { this.powerSaveBlocker.stop(this.blockerId); } catch { /* fine */ }
+    this.blockerId = null;
+  }
+
+  _set(patch) {
+    this.state = { ...this.state, ...patch };
+    this._emit();
+  }
+
+  _emit() {
+    this.emit('status', this.snapshot());
+  }
+}
+
+module.exports = {
+  ASSETS,
+  assetKey,
+  assetFor,
+  isConnectedLine,
+  ingressServiceFor,
+  serviceIsLocal,
+  originFailure,
+  normalizeHostname,
+  hostOf,
+  backoffMs,
+  downloadVerified,
+  TunnelManager,
+};

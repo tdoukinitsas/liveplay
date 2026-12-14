@@ -5,7 +5,7 @@
        needing to know it is resizable. -->
   <div
     class="main-workspace"
-    :class="{ 'show-mode': uiMode === 'playback' }"
+    :class="{ 'show-mode': uiMode === 'playback', 'main-workspace--compact': isCompact }"
     :style="{ '--properties-panel-height': propertiesHeight + 'px' }"
   >
     <!-- Show Mode reuses the full editor layout (header, transport, resizable/
@@ -142,6 +142,9 @@
       <PropertiesPanel />
     </template>
 
+    <!-- Phone: one pane at a time, chosen here. -->
+    <WorkspaceBar v-if="isCompact" deck />
+
     <ProgressModal
       :visible="progressModal.visible"
       :title="progressModal.title"
@@ -206,6 +209,11 @@ const { t } = useLocalization();
 const server = useLiveplayServer();
 const { uiMode } = useUiMode();
 
+// Phone-sized touch screen: one pane at a time. Entering compact with several
+// panes docked expands the leftmost (the layout model's own one-pane state,
+// so leaving compact offers Restore to put the rest back).
+const { isCompact } = useCompactLayout();
+
 // Progress modal state
 const progressModal = ref({
   visible: false,
@@ -224,6 +232,11 @@ const {
   showPane, setPaneOpen, expandPane, restorePanes, isDetached,
   persistLayout, flushLayout,
 } = useWorkspaceLayout();
+
+watch(isCompact, (compact) => {
+  if (!compact || dockedPanes.value.length === 1) return;
+  expandPane(flexPane.value ?? 'playlist');
+}, { immediate: true });
 // 'full' whenever the mixer is the pane that stretches — the one state in
 // which its channel view has the room it needs.
 const { mixerMode } = useMixerView();
@@ -1021,6 +1034,15 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+}
+
+// Phone: one pane, no splitters or collapsed-pane bars (the tab bar below
+// does their job), and the transport moved down to sit above the tab bar,
+// where a thumb reaches it.
+.main-workspace--compact {
+  .workspace-content > .resize-handle { display: none; }
+  > .playback-controls { order: 1; }
+  > .ws-bar--deck { order: 2; }
 }
 
 .workspace-content {
