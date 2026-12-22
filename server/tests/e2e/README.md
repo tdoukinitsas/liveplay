@@ -60,6 +60,9 @@ These take only a port, or start a server of their own: `media-import-e2e.js <po
 | `device-match-e2e.js` | Device identity; `<port>`, saves/restores output map |
 | `transport-fixes-e2e.js` | Transport, manual fades, preview and CORS; `<port>`, creates signals |
 | `loop-xfade-e2e.js` | Loop crossfade; `<port>`, creates signals |
+| `multichannel-e2e.js` | Every output of a multichannel device plays on its own channel and no other (#107), read off the device itself; `<port> [device name] [serverExe]`; owns its server |
+
+`multichannel-e2e.js` records the device by WASAPI loopback, so it runs on Windows only and needs `liveplay-loopback-levels`, which is built with `-DLIVEPLAY_BUILD_TESTS=ON`. It defaults to the 16-channel device of VB-Audio's Virtual Cable. In Windows' sound settings, set that device to 16 channels at 48 kHz. Play nothing else on it during the run. It skips when the device is absent or narrower than four channels.
 
 These scripts generally assume an unauthenticated test server unless they explicitly manage authentication.
 

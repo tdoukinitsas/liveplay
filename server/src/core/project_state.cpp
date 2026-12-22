@@ -2813,7 +2813,7 @@ audio::MixerChannelId ProjectState::ensure_ltc_routing(const std::string& output
     // API takes its own, and ensure_device_routing's ordering lesson applies
     // here too — create the strip before reserving the pair, so a refused
     // strip costs nothing to unwind.
-    const auto dev = engine_.open_device_by_name(channels.front().device, 2);
+    const auto dev = engine_.open_device_by_name(channels.front().device);
     if (dev.empty()) {
         Logger::warn("LTC output '{}': could not open device '{}'; timecode is silent",
                      output_name, channels.front().device);
@@ -5584,7 +5584,7 @@ ProjectState::ensure_device_routing(const std::string& device_name) {
 
     // Open device + allocate masters + create mixer (all engine APIs are
     // independently locked, so we don't hold our own mutex during them).
-    const auto dev = engine_.open_device_by_name(device_name, 2);
+    const auto dev = engine_.open_device_by_name(device_name);
     if (dev.empty()) {
         Logger::warn("ensure_device_routing: could not open '{}'", device_name);
         return {};
@@ -7082,7 +7082,7 @@ void ProjectState::wire_bus(const BusDef& bus, BusRouting& routing,
     const std::size_t used = std::min<std::size_t>(channels.size(), 2);
     const audio::MasterChannelIndex masters[2] = {routing.master_l, routing.master_r};
     for (std::size_t i = 0; i < used; ++i) {
-        const auto dev = engine_.open_device_by_name(channels[i].device, 2);
+        const auto dev = engine_.open_device_by_name(channels[i].device);
         if (dev.empty()) {
             Logger::warn("bus '{}': could not open device '{}'",
                          bus.display_name, channels[i].device);
@@ -7204,7 +7204,7 @@ void ProjectState::wire_preview_bus(const BusDef& bus, BusRouting& routing) {
     const audio::MasterChannelIndex masters[2] = {routing.master_l, routing.master_r};
     const std::size_t used = std::min<std::size_t>(channels.size(), 2);
     for (std::size_t i = 0; i < used; ++i) {
-        const auto dev = engine_.open_device_by_name(channels[i].device, 2);
+        const auto dev = engine_.open_device_by_name(channels[i].device);
         if (dev.empty()) {
             Logger::warn("bus '{}' (preview): could not open device '{}'",
                          bus.display_name, channels[i].device);

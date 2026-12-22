@@ -287,6 +287,26 @@ if(LIVEPLAY_BUILD_TESTS)
     )
     add_test(NAME device_name COMMAND liveplay-device-name-tests)
 
+    # Lane N reaches hardware channel N and no other, at any device width
+    # (issue #107). Runs on a fake miniaudio backend, so no sound card needed.
+    add_executable(liveplay-device-channels-tests tests/device_channels_test.cpp)
+    target_include_directories(liveplay-device-channels-tests
+        PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include
+    )
+    target_link_libraries(liveplay-device-channels-tests
+        PRIVATE liveplay_miniaudio Threads::Threads
+    )
+    add_test(NAME device_channels COMMAND liveplay-device-channels-tests)
+
+    # The same claim against real hardware is tests/e2e/multichannel-e2e.js,
+    # which records the device with this. WASAPI loopback, so Windows only.
+    if(WIN32)
+        add_executable(liveplay-loopback-levels tests/loopback_levels.cpp)
+        target_link_libraries(liveplay-loopback-levels
+            PRIVATE liveplay_miniaudio Threads::Threads
+        )
+    endif()
+
     # Media import naming: a file must never overwrite another cue's (#92).
     add_executable(liveplay-media-names-tests tests/media_names_test.cpp)
     target_include_directories(liveplay-media-names-tests

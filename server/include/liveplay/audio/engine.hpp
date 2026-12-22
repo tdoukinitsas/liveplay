@@ -431,14 +431,15 @@ public:
     // ---- Device management ----------------------------------------------
     std::vector<DeviceInfo> enumerate_devices() const;
 
-    // Open the platform's default playback device with `output_channels`
-    // channels at the engine's mix rate.
-    DeviceId open_default_device(ChannelCount output_channels = 2);
+    // Open the platform's default playback device at the engine's mix rate.
+    DeviceId open_default_device();
 
     // Open a device by name (substring match against display_name). Returns
     // an empty DeviceId on failure.
-    DeviceId open_device_by_name(const std::string& name_substring,
-                                 ChannelCount output_channels = 2);
+    //
+    // There is no channel count to ask for: a device is always opened at its
+    // own width, so hardware channel N is lane N (see device_open.hpp).
+    DeviceId open_device_by_name(const std::string& name_substring);
 
     void close_device(const DeviceId& id);
 

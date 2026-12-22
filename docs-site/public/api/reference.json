@@ -2767,8 +2767,8 @@
           "channels",
           "integer",
           "No",
-          "2",
-          "Requested channel count."
+          "Ignored",
+          "Accepted for older clients. A device always opens at its own channel count."
         ]
       ],
       "request": {},

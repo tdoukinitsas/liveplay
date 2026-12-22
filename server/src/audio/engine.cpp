@@ -3,6 +3,7 @@
 // ============================================================================
 #include "liveplay/audio/engine.hpp"
 #include "liveplay/audio/device_name.hpp"
+#include "liveplay/audio/device_open.hpp"
 #include "liveplay/logger.hpp"
 
 #include <miniaudio.h>
@@ -434,12 +435,11 @@ void AudioEngine::ma_data_callback(ma_device* dev,
     }
 }
 
-DeviceId AudioEngine::open_default_device(ChannelCount output_channels) {
-    return open_device_by_name("", output_channels);
+DeviceId AudioEngine::open_default_device() {
+    return open_device_by_name("");
 }
 
-DeviceId AudioEngine::open_device_by_name(const std::string& name_substring,
-                                          ChannelCount output_channels) {
+DeviceId AudioEngine::open_device_by_name(const std::string& name_substring) {
     // Hand back a device already open on the same hardware rather than opening
     // a second handle to it.
     //
@@ -456,15 +456,12 @@ DeviceId AudioEngine::open_device_by_name(const std::string& name_substring,
         const std::string want = name_substring.empty() ? "Default Output" : name_substring;
         std::lock_guard lock{mutex_};
         for (const auto& d : devices_) {
-            if (d->display_name == want && d->channels == output_channels) {
-                return d->id;
-            }
+            if (d->display_name == want) return d->id;
         }
     }
 
     auto dev = std::make_unique<Device>();
     dev->id           = DeviceId{gen_uuid_like()};
-    dev->channels     = output_channels;
     dev->sample_rate  = cfg_.mix_sample_rate;
     dev->display_name = name_substring.empty() ? "Default Output" : name_substring;
     dev->ma_dev       = std::make_unique<ma_device>();
@@ -473,7 +470,6 @@ DeviceId AudioEngine::open_device_by_name(const std::string& name_substring,
 
     ma_device_config cfg = ma_device_config_init(ma_device_type_playback);
     cfg.playback.format    = ma_format_f32;
-    cfg.playback.channels  = output_channels;
     cfg.sampleRate         = cfg_.mix_sample_rate;
     cfg.dataCallback       = &AudioEngine::ma_data_callback;
     cfg.pUserData          = dev.get();
@@ -529,10 +525,12 @@ DeviceId AudioEngine::open_device_by_name(const std::string& name_substring,
         }
     }
 
-    if (ma_device_init(nullptr, &cfg, dev->ma_dev.get()) != MA_SUCCESS) {
+    if (init_playback_device(nullptr, cfg, dev->ma_dev.get()) != MA_SUCCESS) {
         Logger::error("ma_device_init failed for '{}'", dev->display_name);
         return {};
     }
+    const ChannelCount output_channels = dev->ma_dev->playback.channels;
+    dev->channels = output_channels;
 
     // The ring is allocated AFTER the device, because its size depends on what
     // the device settled on rather than on what it was asked for. The request
@@ -818,7 +816,7 @@ void AudioEngine::ensure_default_routing() {
         if (!devices_.empty()) chosen_device = devices_.front()->id;
     }
     if (chosen_device.empty()) {
-        chosen_device = open_default_device(2);
+        chosen_device = open_default_device();
         if (chosen_device.empty()) {
             Logger::warn("ensure_default_routing: could not open default device — playback will be silent.");
             return;
@@ -1377,8 +1375,18 @@ void AudioEngine::assign_master_to_device(MasterChannelIndex master,
                                           ChannelIndex hw_channel) {
     if (master >= cfg_.master_channels) return;
     std::lock_guard lock{mutex_};
-    if (!find_device_locked(device)) return;
-    pending_.master_destinations[master] = MasterDestination{device, hw_channel};
+    const Device* dev = find_device_locked(device);
+    if (!dev) return;
+    auto& dest = pending_.master_destinations[master];
+    // The render loop can only skip a channel the device does not have. Say so
+    // here, once per change, or the output is silent for no visible reason.
+    if (hw_channel >= dev->channels &&
+        !(dest && dest->device == device && dest->hw_channel == hw_channel)) {
+        Logger::warn("Output channel {} does not exist on device '{}', which has {}; "
+                     "whatever is routed there is silent",
+                     hw_channel + 1, dev->display_name, dev->channels);
+    }
+    dest = MasterDestination{device, hw_channel};
     rebuild_topology_locked();
 }
 

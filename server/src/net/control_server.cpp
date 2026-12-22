@@ -3255,10 +3255,11 @@ void ControlServer::install_routes() {
             try {
                 auto j = json::parse(req.body);
                 const std::string name = j.value("name", "");
-                const audio::ChannelCount ch = j.value("channels", (audio::ChannelCount)2);
+                // "channels" used to be honoured. A device now always opens at
+                // its own width, so older callers may send it to no effect.
                 const auto id = name.empty()
-                                  ? engine_.open_default_device(ch)
-                                  : engine_.open_device_by_name(name, ch);
+                                  ? engine_.open_default_device()
+                                  : engine_.open_device_by_name(name);
                 if (id.empty()) return json_err(400, "device open failed");
                 return json_ok(json({{"device_id", id.value}}));
             } catch (const std::exception& e) { return json_err(400, e.what()); }
