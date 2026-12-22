@@ -7097,11 +7097,11 @@ void ProjectState::wire_bus(const BusDef& bus, BusRouting& routing,
         // straight-through wiring this used to hard-code.
         apply_bus_pan(bus, routing);
     } else if (bus.width >= 2) {
-        // Stereo bus folded into a mono output: both lanes at the pan law.
+        // Stereo bus folded into a mono output: both lanes at the pan law, as
+        // ONE send. A strip has one send per master, so routing the lanes one
+        // at a time left only the second, and the left side was never heard.
         engine_.route_mixer_to_master(routing.mixer, routing.master_l,
-                                      audio::kDefaultDownmixDb, 0);
-        engine_.route_mixer_to_master(routing.mixer, routing.master_l,
-                                      audio::kDefaultDownmixDb, 1);
+                                      audio::kDefaultDownmixDb, audio::kAllMixerLanes);
     } else if (used >= 2) {
         // Mono bus placed across a stereo output by the same pan law.
         apply_bus_pan(bus, routing);
@@ -7218,11 +7218,10 @@ void ProjectState::wire_preview_bus(const BusDef& bus, BusRouting& routing) {
         engine_.route_mixer_to_master(routing.mixer, routing.master_r, 0.0f, 1);
     } else {
         // A one-channel headphone output: fold both lanes into it rather than
-        // dropping the right-hand side of everything being auditioned.
+        // dropping one side of everything being auditioned. One send for both,
+        // as in wire_bus.
         engine_.route_mixer_to_master(routing.mixer, routing.master_l,
-                                      audio::kDefaultDownmixDb, 0);
-        engine_.route_mixer_to_master(routing.mixer, routing.master_l,
-                                      audio::kDefaultDownmixDb, 1);
+                                      audio::kDefaultDownmixDb, audio::kAllMixerLanes);
     }
 
     Logger::info("bus '{}' (preview) -> '{}' on the reserved pair (masters {}/{}){}",

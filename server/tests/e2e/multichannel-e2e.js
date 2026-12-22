@@ -11,7 +11,9 @@
 //   1. Every channel carries its own tone, at the level it was sent.
 //   2. No channel carries any other.
 //   3. A lone stereo output is heard on its own two channels only.
-//   4. Outputs may sit on any channels: a swapped pair and a one-channel output.
+//   4. Outputs may sit on any channels: a swapped pair and a one-channel output,
+//      which carries both sides of what is sent to it, for a bus and for the
+//      headphones. (It used to carry the right side only.)
 //   5. Opening a device through the API with "channels": 2 changes none of it.
 //   6. An output on a channel the device lacks is silent and says so in the log.
 //
@@ -197,9 +199,23 @@ const brief = list => (list.length ? `${list.slice(0, 6).join('; ')}${list.lengt
     await put('/api/outputs', { version: 1, outputs: outputs.map((o, p) => (p === 1 ? { ...o, channels: hw(channels - 1) } : o)) });
     await sleep(500);
     await play(1);
-    const levels = await record(channels);
-    const heard = levels.map((row, c) => (Math.max(...row) > SILENT ? c + 1 : 0)).filter(Boolean);
-    ok('a one-channel output is heard on that channel only', heard.join() === String(channels), `heard on ${heard.join(', ') || 'none'}`);
+    const heardOn = levels => levels.map((row, c) => (Math.max(...row) > SILENT ? c + 1 : 0)).filter(Boolean).join(', ');
+    // Cue 1 is tones 2 (left) and 3 (right). The fold puts each in 3 dB down.
+    const folded = row => Math.abs(row[2] - (LEVEL - 3)) < 0.5 && Math.abs(row[3] - (LEVEL - 3)) < 0.5;
+    const sides  = row => `left ${row[2]} dB, right ${row[3]} dB`;
+    let levels = await record(channels);
+    ok('a one-channel output is heard on that channel only', heardOn(levels) === String(channels), `heard on ${heardOn(levels) || 'none'}`);
+    ok('...with both sides of the cue in it', folded(levels[channels - 1]), sides(levels[channels - 1]));
+
+    // The headphones on one channel, listening to that bus.
+    await put('/api/outputs', { version: 1, outputs: [
+      ...outputs.map((o, p) => (p === 1 ? { ...o, channels: hw(channels - 1) } : o)),
+      { name: 'Preview Out', channels: hw(channels - 2) } ] });
+    await post(`/api/buses/${bus(1)}/pfl`, { pfl: true });
+    await sleep(500);
+    levels = await record(channels);
+    ok('one-channel headphones get both sides too', folded(levels[channels - 2]), sides(levels[channels - 2]));
+    await post('/api/buses/pfl/clear');
     await panic();
 
     // ---- 6: a channel the device does not have ----------------------------
