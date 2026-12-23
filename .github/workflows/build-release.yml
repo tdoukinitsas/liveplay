@@ -379,8 +379,8 @@ jobs:
           hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "$dmg"
           trap 'pkill -x liveplay-server || true; sleep 1; hdiutil detach "$mnt" -force || true' EXIT
           # Installed, not run from the image, as people do.
-          cp -R "$mnt/LivePlay Server.app" "$HOME/Applications/" 2>/dev/null ||
-            { mkdir -p "$HOME/Applications"; cp -R "$mnt/LivePlay Server.app" "$HOME/Applications/"; }
+          mkdir -p "$HOME/Applications"
+          cp -R "$mnt/LivePlay Server.app" "$HOME/Applications/"
           open "$HOME/Applications/LivePlay Server.app"
           for _ in $(seq 1 40); do
             if curl -fsS http://127.0.0.1:4480/api/health; then
