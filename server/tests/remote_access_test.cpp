@@ -6,8 +6,8 @@
 //   * remote access starts OFF, and switching it on needs nothing else;
 //   * the file survives a reload, is owner-only, starts OFF when corrupt, and
 //     a file from before (PIN, paired devices) loads without them;
-//   * the Host allow-list, the sign-in throttle key and origin helpers;
-//   * the tunnel: which requests came through it and its host name;
+//   * the Host allow-list and origin helpers;
+//   * a file from the tunnel version loads without its tunnel host;
 //   * web UI paths with %XX escapes.
 // ============================================================================
 #include "liveplay/core/remote_access.hpp"
@@ -60,7 +60,6 @@ static void test_persistence() {
         check("load of a missing file is fine", ra.load());
         ra.set_enabled(true);
         ra.set_allowed_hosts({"Show.Example.org:8443", "show.example.org", ""});
-        ra.set_tunnel_host("show.example.org");
     }
     {
         RemoteAccess ra;
@@ -69,7 +68,6 @@ static void test_persistence() {
         check("on/off survives", ra.enabled());
         check("allowed hosts are normalised and deduplicated",
               ra.allowed_hosts().size() == 1 && ra.allowed_hosts()[0] == "show.example.org");
-        check("the tunnel host survives a restart", ra.tunnel_host() == "show.example.org");
     }
 #if !defined(_WIN32)
     struct stat st{};
@@ -97,21 +95,20 @@ static void test_persistence() {
     old.set_path(file);
     check("a file from the PIN version loads", old.load());
     check("…on stays on", old.enabled());
-    check("…hosts and tunnel kept", old.allowed_hosts() == std::vector<std::string>{"proxy.example"} &&
-          old.tunnel_host() == "show.example.org");
+    check("…hosts kept", old.allowed_hosts() == std::vector<std::string>{"proxy.example"});
     old.set_enabled(true);   // any save
     std::ifstream in{file};
     const std::string text{std::istreambuf_iterator<char>(in), {}};
-    check("…and the next save drops the PIN and the devices",
+    check("…and the next save drops the PIN, the devices and the tunnel host",
           text.find("123456") == std::string::npos && text.find("devices") == std::string::npos &&
-          text.find("trustProxy") == std::string::npos);
+          text.find("trustProxy") == std::string::npos && text.find("tunnelHost") == std::string::npos);
     {
         std::ofstream odd{file, std::ios::trunc};
         odd << R"({"enabled": "yes", "tunnelHost": 7})";
     }
     RemoteAccess odd;
     odd.set_path(file);
-    check("wrong types load as off", odd.load() && !odd.enabled() && odd.tunnel_host().empty());
+    check("wrong types load as off", odd.load() && !odd.enabled());
     fs::remove_all(dir);
 }
 
@@ -147,18 +144,8 @@ static void test_hosts() {
     check("LAN host not loopback", !is_loopback_host("10.0.0.1:4480"));
 }
 
-static void test_throttle_key_and_origins() {
-    std::puts("-- sign-in throttle key and origins");
-    check("the peer address by default", throttle_key("10.0.0.7", "") == "10.0.0.7");
-    check("Cloudflare's client address from loopback (the tunnel)",
-          throttle_key("127.0.0.1", "203.0.113.9") == "cf:203.0.113.9");
-    check("…from ::1 as well", throttle_key("::1", "2001:DB8::1") == "cf:2001:db8::1");
-    check("a made-up header from the network is ignored",
-          throttle_key("192.168.1.50", "203.0.113.9") == "192.168.1.50");
-    check("a blank header falls back to the peer", throttle_key("127.0.0.1", "  ") == "127.0.0.1");
-    check("an absurd header falls back to the peer",
-          throttle_key("127.0.0.1", std::string(200, 'x')) == "127.0.0.1");
-
+static void test_origins() {
+    std::puts("-- origins");
     check("http origin is a web origin", is_web_origin("http://192.168.1.10:4480"));
     check("https origin is a web origin", is_web_origin("HTTPS://x.example"));
     check("'null' (desktop file page) is not", !is_web_origin("null"));
@@ -169,35 +156,6 @@ static void test_throttle_key_and_origins() {
     check("same origin, default port", is_same_origin("https://show.example.org", "show.example.org:443"));
     check("different port is not same origin", !is_same_origin("http://192.168.1.10:3000", "192.168.1.10:4480"));
     check("different host is not same origin", !is_same_origin("http://evil.example", "192.168.1.10:4480"));
-}
-
-static void test_tunnel_requests() {
-    std::puts("-- tunnel requests");
-    check("Cf-Connecting-Ip marks the tunnel", is_tunnel_request("203.0.113.9", "", "127.0.0.1:4480", ""));
-    check("Cf-Ray alone marks the tunnel", is_tunnel_request("", "8a1b2c3d4e-FRA", "", ""));
-    check("the tunnel's Host marks it", is_tunnel_request("", "", "Show.Example.org", "show.example.org"));
-    check("the tunnel's Host with a port", is_tunnel_request("", "", "show.example.org:443", "show.example.org"));
-    check("a LAN request is not", !is_tunnel_request("", "", "192.168.1.10:4480", "show.example.org"));
-    check("no tunnel host: a name is not", !is_tunnel_request("", "", "stage-pc.local", ""));
-    check("blank headers are not", !is_tunnel_request("  ", " ", "", ""));
-
-    RemoteAccess ra;
-    ra.set_enabled(true);
-    check("no tunnel host at first", ra.tunnel_host().empty());
-    check("a name is taken", ra.set_tunnel_host("Abc-Def.trycloudflare.com") == RemoteAccess::Result::Ok);
-    check("stored lower-case without port", ra.tunnel_host() == "abc-def.trycloudflare.com");
-    check("an IP is refused as a tunnel host", ra.set_tunnel_host("203.0.113.9") == RemoteAccess::Result::BadValue);
-    check("…and the old one kept", ra.tunnel_host() == "abc-def.trycloudflare.com");
-    ra.set_allowed_hosts({"proxy.example"});
-    const auto hosts = ra.answer_hosts();
-    check("answer_hosts has the allowed hosts and the tunnel", hosts.size() == 2 &&
-          hosts[0] == "proxy.example" && hosts[1] == "abc-def.trycloudflare.com");
-    check("the tunnel host is answered to",
-          host_allowed("abc-def.trycloudflare.com", {}, ra.answer_hosts()));
-    check("cleared with an empty string", ra.set_tunnel_host("") == RemoteAccess::Result::Ok &&
-          ra.tunnel_host().empty());
-    check("cleared: no longer answered to",
-          !host_allowed("abc-def.trycloudflare.com", {}, ra.answer_hosts()));
 }
 
 static void test_decode_url_path() {
@@ -220,8 +178,7 @@ int main() {
     test_off_by_default();
     test_persistence();
     test_hosts();
-    test_throttle_key_and_origins();
-    test_tunnel_requests();
+    test_origins();
     test_decode_url_path();
     std::printf("\n%s (%d failure%s)\n", failures ? "FAILED" : "OK", failures, failures == 1 ? "" : "s");
     return failures ? 1 : 0;

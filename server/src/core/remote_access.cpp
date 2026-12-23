@@ -112,12 +112,6 @@ bool host_allowed(std::string_view host_header,
     return false;
 }
 
-std::string throttle_key(std::string_view peer_ip, std::string_view cf_connecting_ip) {
-    const std::string cf = lower(trim(cf_connecting_ip));
-    if (is_loopback_ip(peer_ip) && !cf.empty() && cf.size() <= 64) return "cf:" + cf;
-    return lower(peer_ip);
-}
-
 std::vector<std::string> machine_names() {
     std::string name;
 #if defined(_WIN32)
@@ -164,13 +158,6 @@ bool is_same_origin(std::string_view origin, std::string_view host_header) {
     return strip_default(o) == strip_default(h);
 }
 
-bool is_tunnel_request(std::string_view cf_connecting_ip, std::string_view cf_ray,
-                       std::string_view host_header, std::string_view tunnel_host) {
-    if (!trim(cf_connecting_ip).empty() || !trim(cf_ray).empty()) return true;
-    const std::string t = host_without_port(tunnel_host);
-    return !t.empty() && host_without_port(host_header) == t;
-}
-
 std::optional<std::string> decode_url_path(std::string_view path) {
     const auto hex = [](char c) -> int {
         if (c >= '0' && c <= '9') return c - '0';
@@ -215,29 +202,25 @@ bool RemoteAccess::load() {
         fs::rename(path_, fs::path{path_.string() + ".corrupt"}, ec);
         enabled_ = false;
         allowed_hosts_.clear();
-        tunnel_host_.clear();
         return false;
     }
 }
 
 void RemoteAccess::from_json_locked(const json& j) {
     if (!j.is_object()) throw std::runtime_error("not an object");
-    // A file from before carries "pin", "trustProxy" and "devices" as well.
-    // They are not read: there is no PIN to pair with any more, and the
-    // device tokens it minted are worth nothing.
+    // A file from before carries "pin", "trustProxy", "devices" or
+    // "tunnelHost" as well. They are not read: there is no PIN to pair with
+    // and no tunnel any more, and the device tokens it minted are worth
+    // nothing.
     const auto on = j.find("enabled");
     enabled_ = on != j.end() && on->is_boolean() && on->get<bool>();
     allowed_hosts_.clear();
     if (const auto it = j.find("allowedHosts"); it != j.end() && it->is_array())
         for (const auto& h : *it) if (h.is_string()) allowed_hosts_.push_back(h.get<std::string>());
-    const auto th = j.find("tunnelHost");
-    tunnel_host_ = th != j.end() && th->is_string() ? host_without_port(th->get<std::string>())
-                                                    : std::string{};
 }
 
 json RemoteAccess::to_json_locked() const {
-    return json{{"version", 2}, {"enabled", enabled_}, {"allowedHosts", allowed_hosts_},
-                {"tunnelHost", tunnel_host_}};
+    return json{{"version", 2}, {"enabled", enabled_}, {"allowedHosts", allowed_hosts_}};
 }
 
 json RemoteAccess::to_json() const {
@@ -296,27 +279,6 @@ RemoteAccess::Result RemoteAccess::set_allowed_hosts(std::vector<std::string> ho
     std::lock_guard lock{mutex_};
     allowed_hosts_ = std::move(clean);
     return save_locked() ? Result::Ok : Result::IoError;
-}
-
-std::string RemoteAccess::tunnel_host() const {
-    std::lock_guard lock{mutex_};
-    return tunnel_host_;
-}
-
-RemoteAccess::Result RemoteAccess::set_tunnel_host(const std::string& host) {
-    const std::string c = host_without_port(host);
-    if (!trim(host).empty() && (c.empty() || c.size() > 253 || is_ip_literal(c)))
-        return Result::BadValue;
-    std::lock_guard lock{mutex_};
-    tunnel_host_ = c;
-    return save_locked() ? Result::Ok : Result::IoError;
-}
-
-std::vector<std::string> RemoteAccess::answer_hosts() const {
-    std::lock_guard lock{mutex_};
-    std::vector<std::string> out = allowed_hosts_;
-    if (!tunnel_host_.empty()) out.push_back(tunnel_host_);
-    return out;
 }
 
 } // namespace liveplay::core
