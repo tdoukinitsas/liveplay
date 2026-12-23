@@ -13,8 +13,8 @@
 //   • Accounts off: a phone runs the show without signing in, but stays out
 //     of the Server tier and the filesystem, and cannot make an account.
 //     Switching phone remote off closes its socket.
-//   • Accounts on: a phone signs in and runs the show; wrong passwords are
-//     throttled.
+//   • Accounts on: a phone signs in and runs the show (sign-in throttling is
+//     auth-e2e.js's).
 //   • The old pairing routes are gone; a file from the PIN version loads
 //     without its PIN. State survives a restart.
 //
@@ -302,10 +302,6 @@ const close = c => { try { c && c.ws && c.ws.close(); } catch { /* gone */ } };
     phoneWs = await connect({ token: phoneToken, headers: PHONE });
     ok('a signed-in phone opens a socket', phoneWs.opened, `${phoneWs.status}`);
     close(phoneWs);
-    for (let i = 0; i < 5; i++)
-      await req('/api/auth/login', { method: 'POST', headers: PHONE, body: { ...ADMIN, password: 'wrong-' + i } });
-    r = await req('/api/auth/login', { method: 'POST', headers: PHONE, body: ADMIN });
-    ok('wrong passwords are throttled', r.status === 429, `status ${r.status}`);
     r = await req('/api/auth/required', { method: 'PATCH', token: deskToken,
                                           body: { required: false, password: ADMIN.password } });
     ok('accounts switched off', r.status === 200 && r.body.authRequired === false, `status ${r.status}`);
