@@ -416,11 +416,9 @@
       "request": null,
       "response": {
         "enabled": true,
-        "viaTunnel": false,
-        "authRequired": true,
-        "tunnelUrl": "https://remote.example.org"
+        "authRequired": true
       },
-      "notes": "What the sign-in page asks before it holds a credential. There is no PIN and no pairing: on the venue network a browser gets in like any client (with accounts off, without signing in; with accounts on, by signing in). viaTunnel is true for a request that came through the Cloudflare Tunnel (Cf-Connecting-Ip or Cf-Ray, or Host equal to the tunnel host); authRequired says whether accounts are on, without which the tunnel serves nothing but this, the other public routes and the renderer's files. tunnelUrl is present only while remote access is on, accounts are on and a tunnel host is set, and only for a signed-in account (Authorization: Bearer) or this machine.",
+      "notes": "What the sign-in page asks before it holds a credential. There is no PIN and no pairing: on the venue network a browser gets in like any client (with accounts off, without signing in; with accounts on, by signing in). authRequired says whether accounts are on.",
       "errors": [],
       "sourceLine": 2941
     },
@@ -438,7 +436,6 @@
       "response": {
         "enabled": true,
         "allowedHosts": [],
-        "tunnelHost": "",
         "machineNames": [
           "stage-pc"
         ],
@@ -447,7 +444,7 @@
         "servesUi": true,
         "authRequired": false
       },
-      "notes": "Only this machine (a loopback peer with a loopback Host and no forwarding headers) may manage phone remote while accounts are off; with accounts on, an administrator. A browser let in by phone remote never may. authRequired mirrors whether accounts are on: the tunnel is served only then.",
+      "notes": "Only this machine (a loopback peer with a loopback Host and no forwarding headers) may manage phone remote while accounts are off; with accounts on, an administrator. A browser let in by phone remote never may. authRequired mirrors whether accounts are on.",
       "errors": [
         [
           "403",
@@ -471,7 +468,7 @@
           "boolean",
           "No",
           "false",
-          "Turn remote access on or off. Off closes the sockets of browsers it let in and of the tunnel."
+          "Turn remote access on or off. Off closes the sockets of browsers it let in."
         ],
         [
           "allowedHosts",
@@ -479,13 +476,6 @@
           "No",
           "[]",
           "Extra Host names to answer to while remote access is on (for a reverse proxy)."
-        ],
-        [
-          "tunnelHost",
-          "string|null",
-          "No",
-          "null",
-          "The Cloudflare Tunnel's host name while one runs (the desktop app sets it), or null when it stops. A DNS name, never an IP. It joins the Host allow-list."
         ]
       ],
       "request": {
@@ -494,7 +484,6 @@
       "response": {
         "enabled": true,
         "allowedHosts": [],
-        "tunnelHost": "",
         "machineNames": [
           "stage-pc"
         ],
@@ -503,7 +492,7 @@
         "servesUi": true,
         "authRequired": false
       },
-      "notes": "Only this machine (a loopback peer with a loopback Host and no forwarding headers) may manage phone remote while accounts are off; with accounts on, an administrator. A browser let in by phone remote never may. Every field is validated before anything changes. While remote access is on, any request whose Host is not an IP literal, localhost, this machine's name or an allowed host is refused with 403. While accounts are off, a web page on another device may run the show but gets 403 on the Server tier and the filesystem (the routes an API token may not reach). Through the tunnel, requests are served only while accounts are on, and then need an account whatever their Origin; with accounts off the tunnel answers the public routes and the renderer's files and refuses everything else with 403; with remote access off it is refused entirely. Broadcasts remote_changed.",
+      "notes": "Only this machine (a loopback peer with a loopback Host and no forwarding headers) may manage phone remote while accounts are off; with accounts on, an administrator. A browser let in by phone remote never may. Every field is validated before anything changes. While remote access is on, any request whose Host is not an IP literal, localhost, this machine's name or an allowed host is refused with 403. While accounts are off, a web page on another device may run the show but gets 403 on the Server tier and the filesystem (the routes an API token may not reach). Broadcasts remote_changed.",
       "errors": [
         [
           "403",
@@ -536,14 +525,6 @@
         [
           "500",
           "could not write remote-access.json"
-        ],
-        [
-          "400",
-          "tunnelHost: expected a string or null"
-        ],
-        [
-          "400",
-          "tunnelHost: expected a host name"
         ]
       ],
       "sourceLine": 2976
@@ -9975,7 +9956,7 @@
       },
       {
         "op": "remote_changed",
-        "purpose": "Phone remote settings changed (switched on or off, hosts, tunnel)",
+        "purpose": "Phone remote settings changed (switched on or off, hosts)",
         "fields": [
           [
             "enabled",

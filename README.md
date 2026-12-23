@@ -100,19 +100,6 @@ There is no PIN. Without accounts, **anyone on the same network** who opens the 
 
 On a phone the window shows one pane at a time, with GO and Stop at the bottom and tabs to switch between the playlist, cart and mixer. The phone's mixer lists each bus as a row with a fader across the screen's width; Preview and Master stay pinned at the bottom. Drag a fader sideways to move it (a vertical swipe scrolls the list instead), or tap the level for ±½, ±1 and ±3 dB steps and 0 dB. In Show Mode the phone's mixer offers only levels, MUTE and PFL; outside Show Mode the level menu also has balance and the way into the channel. Each device keeps its own Show Mode unless **Follow the show's Show Mode** is ticked under Appearance. The page can be added to the home screen. Behind a reverse proxy, add its host name under **Behind a Reverse Proxy → Extra host names**.
 
-#### Away from the venue (Cloudflare Tunnel)
-
-Phones can keep working over mobile data through a [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/). The show computer connects out to Cloudflare, so no router port is opened. You need a Cloudflare account with your own domain; Cloudflare's account-less quick tunnels (a random `trycloudflare.com` address) are not offered.
-
-1. In the Cloudflare dashboard (Zero Trust → Networks → Tunnels), create a tunnel with a public host name whose service is type **HTTP** (not HTTPS), URL `localhost:4480`. Only run the tunnel from LivePlay: don't also install the connector the dashboard offers (`cloudflared service install`). If the route points anywhere else, phones get error 502, and Settings says what the dashboard has instead.
-2. Under **Settings → Phone Remote → Away from the venue**, enter that host name and the tunnel's token, and click **Save**. The address stays the same across restarts.
-
-Then click **Start tunnel**; it stays greyed out until a host name and token are saved. On first use LivePlay downloads Cloudflare's `cloudflared` and runs it only if its SHA-256 matches the checksum pinned in the app. The token is stored encrypted with the computer's keychain. While the tunnel runs, the computer does not sleep; if `cloudflared` stops, it is restarted. It stops when LivePlay quits and starts again with LivePlay.
-
-The tunnel **only works with accounts**: every phone signs in with its account at the tunnel's address. Without accounts the server lets nothing through the tunnel except the sign-in page, which says to set up an account first, and **Start tunnel** stays greyed out. Turning accounts off while the tunnel runs disconnects every phone using it.
-
-To get a phone there, scan the QR code shown next to the running tunnel, or, on the venue Wi-Fi and signed in, tap **Settings → Phone Remote → Continue away from the venue**. Either way the phone signs in there with its account and stays signed in for 30 days, so a phone set up on Friday still works on Sunday.
-
 ## Troubleshooting
 
 | Symptom | Check |
