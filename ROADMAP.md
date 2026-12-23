@@ -21,6 +21,7 @@ Links like [#99](https://github.com/tdoukinitsas/liveplay/issues/99) point to th
 - [x] **MIDI settings aren't saved** ([#99](https://github.com/tdoukinitsas/liveplay/issues/99))
   - Choosing a MIDI device failed with "An object could not be cloned", so nothing was saved. It was reported on Linux and affected every platform.
 - [x] **Wrong icon on `.liveplay` and `.lpa` files on Linux** ([#98](https://github.com/tdoukinitsas/liveplay/issues/98))
+  - Windows showed a blank icon for the same files.
 - [x] **Outputs of a multichannel device play on the wrong channels** ([#107](https://github.com/tdoukinitsas/liveplay/issues/107))
 - [x] **An output that is unplugged stays silent when it returns**, and stops every other output if it was the main one.
 - [x] **Cues stay at the duck level** after overlapping pads, a pad pressed twice or Stop All.
