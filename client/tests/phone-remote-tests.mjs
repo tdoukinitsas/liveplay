@@ -12,7 +12,7 @@
 //   * an iPhone home-screen app fills the screen, although iOS reports its
 //     viewport a status bar short.
 //
-// The server half (off by default, Host allow-list, the tunnel) is covered by
+// The server half (off by default, Host allow-list, accounts) is covered by
 // server/tests/remote_access_test.cpp and server/tests/e2e/remote-access-e2e.js.
 //
 // The modules are TypeScript in a package that is not "type": "module", so each

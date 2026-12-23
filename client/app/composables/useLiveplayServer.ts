@@ -61,10 +61,7 @@ export interface RemoteSettings {
   port: number;
   bind: string;
   servesUi: boolean;
-  // The Cloudflare Tunnel's host name while one runs (set by the desktop app),
-  // else empty.
-  tunnelHost?: string | null;
-  // Accounts are on. The tunnel is served only then.
+  // Accounts are on.
   authRequired?: boolean;
 }
 
@@ -138,19 +135,10 @@ function createClient() {
 
   // ---- Phone remote -------------------------------------------------
   // There is no pairing. On the venue network a browser gets in like any
-  // client (signing in only when the server has accounts); through the
-  // Cloudflare Tunnel the server serves nothing until accounts are on.
+  // client (signing in only when the server has accounts).
   const remoteEnabled  = ref(false);
   // Bumped on every remote_changed broadcast, so the Settings pane re-reads.
   const remoteRevision = ref(0);
-  // This page came through the Cloudflare Tunnel.
-  const viaTunnel      = ref(false);
-  // …and the server has no accounts, so it will not let this page in: the
-  // login screen says to set one up on the show computer instead.
-  const tunnelLocked   = ref(false);
-  // https://<tunnel host> while a tunnel runs and accounts are on, for a
-  // signed-in phone on the venue Wi-Fi that wants to carry on away from it.
-  const tunnelUrl      = ref<string | null>(null);
 
   function loadStoredToken(): string {
     try { return window.localStorage?.getItem('liveplay.authToken') || ''; }
@@ -206,7 +194,7 @@ function createClient() {
     // onopen by clearing the first-connect guard.
     hasEverConnected = false;
     disconnect();
-    void checkAuth().then(() => { if (!needsLogin.value && !tunnelLocked.value) connect(); });
+    void checkAuth().then(() => { if (!needsLogin.value) connect(); });
   }
 
   // ---- Reactive state -----------------------------------------------
@@ -385,7 +373,7 @@ function createClient() {
     // Without this the client would back off and retry forever against a 401,
     // which the operator sees as "the server is down" — the wrong diagnosis and
     // one no amount of waiting fixes. The login screen calls connect() again.
-    if (needsLogin.value || tunnelLocked.value) {
+    if (needsLogin.value) {
       reconnecting.value = false;
       clearConnectionLostTimer();
       return;
@@ -394,7 +382,7 @@ function createClient() {
     // expects. Ask, then come back — checkAuth() is the only thing that can
     // tell an unauthenticated server apart from an unreachable one.
     if (!authChecked.value) {
-      void checkAuth().then(() => { if (!needsLogin.value && !tunnelLocked.value) connect(); });
+      void checkAuth().then(() => { if (!needsLogin.value) connect(); });
       return;
     }
     try {
@@ -548,9 +536,7 @@ function createClient() {
           if (payload.op === 'outputs_changed') void fetchBuses();
           if (payload.op === 'remote_changed') {
             remoteEnabled.value = !!payload.enabled;
-            remoteRevision.value++;   // hosts or the tunnel changed, too
-            // A tunnel opened or closed: a phone learns its address here.
-            if (IN_BROWSER) void checkRemote();
+            remoteRevision.value++;   // hosts changed, too
           }
           // D12/D17 — a legacy project (pre-mixer-buses) was just migrated on
           // load. The server sends this once, to every connected client, only
@@ -728,13 +714,10 @@ function createClient() {
       // keeping it would send a stale credential to a server that never asked.
       needsLogin.value = false;
       authUser.value   = null;
-      await checkRemote();
-      // Through the tunnel the server lets nobody in without accounts.
-      tunnelLocked.value = IN_BROWSER && viaTunnel.value;
+      if (IN_BROWSER) await checkRemote();
       authChecked.value = true;
       return;
     }
-    tunnelLocked.value = false;
 
     if (!authToken.value) {
       needsLogin.value = true;
@@ -758,20 +741,16 @@ function createClient() {
     authChecked.value = true;
   }
 
-  // Phone remote as this browser sees it: on or off, through the tunnel or
-  // not, and (signed in, accounts on) where the tunnel is.
+  // Phone remote as this browser sees it: on or off.
   async function checkRemote(): Promise<void> {
     try {
-      const res = await fetch(httpBase.value + '/api/remote/status', { headers: authHeader() });
+      const res = await fetch(httpBase.value + '/api/remote/status');
       if (!res.ok) throw new Error(String(res.status));
       const s = await res.json();
       remoteEnabled.value = !!s.enabled;
-      viaTunnel.value     = !!s.viaTunnel;
-      tunnelUrl.value     = typeof s.tunnelUrl === 'string' ? s.tunnelUrl : null;
     } catch {
       // An older server without phone remote, or unreachable.
       remoteEnabled.value = false;
-      tunnelUrl.value     = null;
     }
   }
 
@@ -1317,8 +1296,7 @@ function createClient() {
   async function fetchRemote(): Promise<RemoteSettings> {
     return rest<RemoteSettings>('/api/remote');
   }
-  async function patchRemote(patch: Partial<{ enabled: boolean; allowedHosts: string[];
-                                              tunnelHost: string | null }>): Promise<RemoteSettings> {
+  async function patchRemote(patch: Partial<{ enabled: boolean; allowedHosts: string[] }>): Promise<RemoteSettings> {
     return rest<RemoteSettings>('/api/remote', { method: 'PATCH', body: JSON.stringify(patch) });
   }
 
@@ -1998,9 +1976,6 @@ function createClient() {
     // phone remote
     remoteEnabled,
     remoteRevision,
-    viaTunnel,
-    tunnelLocked,
-    tunnelUrl,
     checkRemote,
     fetchRemote,
     patchRemote,

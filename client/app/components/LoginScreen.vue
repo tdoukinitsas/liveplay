@@ -1,31 +1,7 @@
 <template>
   <transition name="fade">
     <div v-if="visible" class="lgn-overlay">
-      <!-- Phone remote through the Cloudflare Tunnel, and the server has no
-           accounts. The server lets nobody in through the internet then (it
-           would be the whole internet), so there is no form: the way in is an
-           account, made on the show computer. -->
-      <div v-if="locked" class="lgn-dialog">
-        <div class="lgn-header">
-          <span class="material-symbols-rounded lgn-icon">public</span>
-          <h2>{{ t('tunnelLock.title') }}</h2>
-        </div>
-        <p class="lgn-body">{{ t('tunnelLock.message') }}</p>
-        <ol class="lgn-steps">
-          <li>{{ t('tunnelLock.stepAccount') }}</li>
-          <li>{{ t('tunnelLock.stepReload') }}</li>
-        </ol>
-        <div class="lgn-actions">
-          <button class="lgn-btn primary" type="button" :disabled="busy" @click="checkAgain">
-            <span v-if="busy" class="material-symbols-rounded lgn-spinner">progress_activity</span>
-            <span v-else class="material-symbols-rounded">refresh</span>
-            <span>{{ t('tunnelLock.checkAgain') }}</span>
-          </button>
-        </div>
-        <p class="lgn-hint">{{ t('tunnelLock.hint') }}</p>
-      </div>
-
-      <div v-else class="lgn-dialog">
+      <div class="lgn-dialog">
         <div class="lgn-header">
           <span class="material-symbols-rounded lgn-icon">
             {{ isSetup ? 'person_add' : 'lock' }}
@@ -127,8 +103,7 @@ const busy     = ref(false);
 const localError = ref<string | null>(null);
 const nameInput  = ref<HTMLInputElement | null>(null);
 
-const locked  = computed(() => !!server.tunnelLocked);
-const visible = computed(() => !!server.needsLogin || locked.value);
+const visible = computed(() => !!server.needsLogin);
 // The same screen does both jobs: a server with no accounts is asking to be
 // set up, not asking who you are. Splitting them into two components would
 // duplicate the form and the plumbing to say one different sentence.
@@ -149,19 +124,6 @@ watch(visible, (shown) => {
   confirm.value = '';
   void nextTick(() => nameInput.value?.focus());
 });
-
-// ---- Through the tunnel, before there are accounts ------------------------
-// Ask again: somebody may have made the account on the show computer by now.
-async function checkAgain() {
-  if (busy.value) return;
-  busy.value = true;
-  try {
-    await server.checkAuth();
-    if (!server.needsLogin && !server.tunnelLocked) server.connect();
-  } finally {
-    busy.value = false;
-  }
-}
 
 async function submit() {
   if (busy.value || !canSubmit.value) return;

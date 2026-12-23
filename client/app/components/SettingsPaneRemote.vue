@@ -9,22 +9,6 @@
     <!-- Only the computer running the server (or an administrator, once
          accounts are on) may change this. A phone, or a desk connected to a
          server elsewhere, is told so rather than shown controls that 403. -->
-    <!-- A signed-in phone on the venue Wi-Fi, while a tunnel runs: the
-         address to carry on at away from it (it signs in there again). -->
-    <section v-if="awayOffer" class="settings-field">
-      <h4 class="settings-group-title">{{ t('tunnel.awayTitle') }}</h4>
-      <p class="settings-help">{{ t('tunnel.awayHelp') }}</p>
-      <div class="settings-actions">
-        <a class="settings-btn settings-btn--primary" :href="server.tunnelUrl ?? undefined">
-          <span class="material-symbols-rounded">public</span>{{ t('tunnel.awayButton') }}
-        </a>
-      </div>
-    </section>
-    <p v-if="inBrowser && server.viaTunnel" class="settings-notice settings-notice--info">
-      <span class="material-symbols-rounded">public</span>
-      {{ t('tunnel.viaTunnelNote') }}
-    </p>
-
     <p v-if="forbidden" class="settings-notice settings-notice--info">
       <span class="material-symbols-rounded">lock</span>
       {{ t('remote.onlyHere') }}
@@ -76,7 +60,6 @@
           </div>
         </section>
 
-        <SettingsRemoteTunnel v-if="server.isLocalServer && !inBrowser" :settings="settings" @changed="adopt" />
       </template>
 
       <!-- ============================================================
@@ -118,9 +101,6 @@ const lanAddresses = ref<string[]>([]);
 const selectedUrl  = ref('');
 
 const inBrowser = IN_BROWSER;
-
-// ---- Away from the venue (a signed-in phone, while a tunnel runs) -----------
-const awayOffer = computed(() => inBrowser && !!server.tunnelUrl && !server.viaTunnel);
 
 function adopt(s: RemoteSettings) {
   settings.value = s;
@@ -209,7 +189,7 @@ onMounted(async () => {
   } catch { /* not the desktop app: the server URL is offered instead */ }
 });
 
-// Another desk flipped it, or the tunnel opened or closed.
+// Another desk flipped it.
 watch(() => server.remoteRevision, () => { if (!busy.value) void load(); });
 </script>
 
