@@ -193,6 +193,7 @@
             :icon="'headphones'"
             :highlight-color="isPreviewing ? 'var(--color-accent)' : 'var(--color-success)'"
             :is-active="isPreviewing"
+            class="action-preview"
             :class="{ 'no-device': !previewReady }"
             context="Playlist"
             @click.stop="isPreviewing ? handleStopPreview() : handleStartPreview()"
@@ -1312,6 +1313,31 @@ const findItemByIndex = (index: number[]): AudioItem | GroupItem | null => {
   .item-content {
     cursor: default;
   }
+}
+
+/* Phone (html.is-compact, useCompactLayout): the row is the full screen
+   width, so the name gets the room. Pre-listen and the behaviour flags go —
+   a phone is not where cues are auditioned or inspected — and Play / Set
+   next stay at 44px, the smallest comfortable thumb target. */
+html.is-compact .playlist-item {
+  .item-content {
+    min-height: 56px;
+    padding: var(--spacing-xs) var(--spacing-sm);
+    font-size: 1rem;
+  }
+  .item-index { font-size: 1em; min-width: 1.6em; }
+  .item-name { font-size: 1.05em; }
+  .item-duration { font-size: 1.05em; font-variant-numeric: tabular-nums; }
+  .behavior-indicators { display: none; }
+  .status-pill { font-size: 12px; height: 24px; padding: 0 8px; }
+  .item-actions { gap: var(--spacing-xs); }
+  :deep(.action-btn--playlist) {
+    width: 44px;
+    height: 44px;
+    .material-symbols-rounded { font-size: 22px; }
+  }
+  .item-actions > .action-preview { display: none; }
+  .item-content { touch-action: manipulation; }
 }
 
 @media (max-width: 1050px) {

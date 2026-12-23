@@ -10,6 +10,7 @@
   },
   "menu": {
     "file": "ファイル",
+    "edit": "編集",
     "newProject": "新規プロジェクト",
     "openProject": "プロジェクトを開く",
     "openRecent": "最近使ったプロジェクト",
@@ -191,7 +192,8 @@
     "groupRouting": "ルーティングとタイムコード",
     "groupConnection": "接続",
     "sectionPlaybackIntro": "キューの開始・停止と次のキューへの受け渡し、そして新しいキューの初期設定です。",
-    "disableAutoVolumeAndTrimHelp": "新しいキューはファイル本来のレベルと長さのままになります。レベル調整やトリミングは、各キューの「再生」タブでいつでも行えます。"
+    "disableAutoVolumeAndTrimHelp": "新しいキューはファイル本来のレベルと長さのままになります。レベル調整やトリミングは、各キューの「再生」タブでいつでも行えます。",
+    "sectionRemote": "Phone Remote"
   },
   "common": {
     "default": "既定",
@@ -944,7 +946,9 @@
     "exitHint": "長押しでショーモードを終了",
     "noItems": "このプロジェクトにはアイテムがありません",
     "holdToStop": "長押しで停止",
-    "holdToStopAll": "長押しですべて停止"
+    "holdToStopAll": "長押しですべて停止",
+    "follow": "Follow the show's Show Mode",
+    "followHelp": "On: this device enters and leaves Show Mode together with every other desk. Off: it keeps its own. Phones and tablets start with this off, in Show Mode."
   },
   "mixer": {
     "title": "ミキサー",
@@ -1174,7 +1178,8 @@
       "grHint": "リミッターが現在出力をどれだけ下げているか",
       "ceiling": "シーリング",
       "settingsHint": "リミッターのオン/オフは「設定 › オーディオとメーター」で切り替えます。シーリングは出力ターゲットで決まります。"
-    }
+    },
+    "phoneFineHint": "Tap for fine steps"
   },
   "migration": {
     "title": "このプロジェクトは以前のバージョンの LivePlay で作成されたため、更新されました。",
@@ -1715,7 +1720,6 @@
           "play-pause": "再生を一時停止"
         },
         "tap": {
-          "keep": "変更しない",
           "0": "アナログ入力",
           "1": "アナログ入力 + ミュート",
           "2": "入力",
@@ -1726,7 +1730,8 @@
           "7": "ポスト EQ + ミュート",
           "8": "プリフェーダー",
           "9": "プリフェーダー + ミュート",
-          "10": "ポストフェーダー"
+          "10": "ポストフェーダー",
+          "keep": "変更しない"
         },
         "assign": {
           "0": "Main LR",
@@ -1743,5 +1748,33 @@
         }
       }
     }
+  },
+  "remote": {
+    "onlyHere": "Phone remote can only be set up on the computer running the server, or by an administrator.",
+    "enable": "Allow phones and tablets to control this show",
+    "noUi": "This server was started without the web interface (--web-root), so phones get nothing to open. The desktop app passes it automatically.",
+    "loopbackOnly": "The server only listens on {bind}, so no other device can reach it. Change “bind” on the Server pane.",
+    "groupConnect": "Connect a Phone",
+    "qrLabel": "QR code for {url}",
+    "address": "Address",
+    "noAddress": "No network address found for this computer.",
+    "addressHelp": "Scan the code or type the address on the phone. It must be on the same network as this computer.",
+    "groupAdvanced": "Behind a Reverse Proxy",
+    "allowedHosts": "Extra host names",
+    "allowedHostsHelp": "One per line. While phone remote is on, the server only answers to IP addresses, localhost and this computer's names ({names}). Add the name a proxy uses.",
+    "save": "Save",
+    "intro": "Run the show from a phone or tablet on the same network. The phone opens this server's address in its browser.",
+    "enableHelp": "Off by default. While it is on, any phone or tablet on this network can open the address and sign in with an account to run the show.",
+    "accountsOn": "Accounts are on: phones sign in with an account.",
+    "accountsOff": "Accounts are off, so no phone gets in. Switch accounts on again, or switch phone remote off.",
+    "needsAccounts": "Phones sign in with an account. Set up an account first.",
+    "openAccounts": "Open Accounts"
+  },
+  "remoteLock": {
+    "title": "Set Up an Account First",
+    "message": "Phones and tablets sign in to run the show, and this LivePlay has no accounts yet, or they are switched off.",
+    "stepAccount": "On the show computer, open Settings → Accounts and create an account, or switch accounts on again.",
+    "stepReload": "Then tap Check again and sign in with it.",
+    "checkAgain": "Check again"
   }
 }

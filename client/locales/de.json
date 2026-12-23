@@ -10,6 +10,7 @@
   },
   "menu": {
     "file": "Datei",
+    "edit": "Bearbeiten",
     "newProject": "Neues Projekt",
     "openProject": "Projekt öffnen",
     "openRecent": "Zuletzt geöffnet",
@@ -191,7 +192,8 @@
     "groupRouting": "Routing und Timecode",
     "groupConnection": "Verbindung",
     "sectionPlaybackIntro": "Wie Cues starten, stoppen und aneinander übergeben – und womit neue Cues beginnen.",
-    "disableAutoVolumeAndTrimHelp": "Neue Cues behalten Pegel und Länge der Datei. Pegel und Schnitt lassen sich für jeden Cue weiterhin im Tab „Wiedergabe“ anpassen."
+    "disableAutoVolumeAndTrimHelp": "Neue Cues behalten Pegel und Länge der Datei. Pegel und Schnitt lassen sich für jeden Cue weiterhin im Tab „Wiedergabe“ anpassen.",
+    "sectionRemote": "Handy-Fernbedienung"
   },
   "common": {
     "default": "Standard",
@@ -489,6 +491,27 @@
     "changeServer": "Server wechseln",
     "hint": "Kein Konto? Fragen Sie die Person, die diesen Server eingerichtet hat.",
     "setupHint": "Solange kein Konto existiert, kann jeder, der diesen Server erreicht, die Show fahren."
+  },
+  "remote": {
+    "intro": "Steuere die Show von einem Handy oder Tablet im selben Netzwerk. Das Gerät öffnet die Adresse dieses Servers im Browser.",
+    "onlyHere": "Die Handy-Fernbedienung lässt sich nur am Rechner einrichten, auf dem der Server läuft, oder von einem Administrator.",
+    "enable": "Handys und Tablets dürfen diese Show steuern",
+    "enableHelp": "Standardmäßig aus. Solange es an ist, kann jedes Handy oder Tablet in diesem Netzwerk die Adresse öffnen und sich mit einem Konto anmelden, um die Show zu steuern.",
+    "noUi": "Dieser Server wurde ohne Weboberfläche (--web-root) gestartet, Handys bekommen also nichts angezeigt. Die Desktop-App übergibt sie automatisch.",
+    "loopbackOnly": "Der Server lauscht nur auf {bind}, kein anderes Gerät erreicht ihn. Ändere „bind“ im Bereich Server.",
+    "accountsOn": "Konten sind aktiv: Handys melden sich mit einem Konto an.",
+    "groupConnect": "Handy verbinden",
+    "qrLabel": "QR-Code für {url}",
+    "address": "Adresse",
+    "noAddress": "Für diesen Rechner wurde keine Netzwerkadresse gefunden.",
+    "addressHelp": "Scanne den Code oder tippe die Adresse auf dem Handy ein. Es muss im selben Netzwerk sein wie dieser Rechner.",
+    "groupAdvanced": "Hinter einem Reverse Proxy",
+    "allowedHosts": "Zusätzliche Hostnamen",
+    "allowedHostsHelp": "Einer pro Zeile. Solange die Handy-Fernbedienung an ist, antwortet der Server nur auf IP-Adressen, localhost und die Namen dieses Rechners ({names}). Trage den Namen ein, den ein Proxy verwendet.",
+    "save": "Speichern",
+    "accountsOff": "Konten sind aus, daher kommt kein Handy herein. Schalte die Konten wieder ein oder die Handy-Fernbedienung aus.",
+    "needsAccounts": "Handys melden sich mit einem Konto an. Richte zuerst ein Konto ein.",
+    "openAccounts": "Konten öffnen"
   },
   "connectionLost": {
     "title": "Verbindung verloren",
@@ -944,7 +967,9 @@
     "exitHint": "Gedrückt halten, um den Show-Modus zu verlassen",
     "noItems": "Keine Elemente in diesem Projekt",
     "holdToStop": "Gedrückt halten zum Stoppen",
-    "holdToStopAll": "Gedrückt halten, um alles zu stoppen"
+    "holdToStopAll": "Gedrückt halten, um alles zu stoppen",
+    "follow": "Show Mode der Show folgen",
+    "followHelp": "An: Dieses Gerät wechselt zusammen mit allen anderen Plätzen in den Show Mode und zurück. Aus: Es behält seinen eigenen. Handys und Tablets starten mit „Aus“, im Show Mode."
   },
   "mixer": {
     "title": "Mixer",
@@ -1174,7 +1199,8 @@
       "grHint": "Wie stark der Limiter den Ausgang gerade absenkt",
       "ceiling": "Grenze",
       "settingsHint": "Den Limiter schalten Sie unter Einstellungen › Audio & Pegel ein oder aus. Die Grenze ergibt sich aus dem Ausgabeziel."
-    }
+    },
+    "phoneFineHint": "Tippen für feine Schritte"
   },
   "migration": {
     "title": "Dieses Projekt wurde mit einer früheren Version von LivePlay erstellt und aktualisiert.",
@@ -1715,7 +1741,6 @@
           "play-pause": "Wiedergabe pausieren"
         },
         "tap": {
-          "keep": "Nicht ändern",
           "0": "Analogeingang",
           "1": "Analogeingang + Mute",
           "2": "Eingang",
@@ -1726,7 +1751,8 @@
           "7": "Post-EQ + Mute",
           "8": "Pre-Fader",
           "9": "Pre-Fader + Mute",
-          "10": "Post-Fader"
+          "10": "Post-Fader",
+          "keep": "Nicht ändern"
         },
         "assign": {
           "0": "Main LR",
@@ -1743,5 +1769,12 @@
         }
       }
     }
+  },
+  "remoteLock": {
+    "title": "Zuerst ein Konto einrichten",
+    "message": "Handys und Tablets melden sich an, um die Show zu steuern. Dieses LivePlay hat noch keine Konten, oder sie sind ausgeschaltet.",
+    "stepAccount": "Öffne auf dem Show-Rechner Einstellungen → Konten und lege ein Konto an oder schalte die Konten wieder ein.",
+    "stepReload": "Tippe dann auf „Erneut prüfen“ und melde dich damit an.",
+    "checkAgain": "Erneut prüfen"
   }
 }

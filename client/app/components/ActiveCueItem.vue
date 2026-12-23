@@ -507,6 +507,14 @@ const formatTime = (seconds: number): string => {
   pointer-events: none;
 }
 
+/* Phone: one card per row, the full width of the screen (PlaybackControls). */
+html.is-compact .active-cue-item {
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  flex: 0 0 auto;
+}
+
 @container playback-controls (max-width: 1050px) {
   .active-cue-item {
     width: min(320px, 100%);

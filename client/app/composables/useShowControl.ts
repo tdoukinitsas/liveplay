@@ -31,7 +31,7 @@
 // Wired once per renderer from plugins/liveplay-server.client.ts.
 // =====================================================================
 import type { UiMode } from '~/composables/useUiMode';
-import { ALWAYS_SHOW_MODE } from '~/composables/useUiMode';
+import { ALWAYS_SHOW_MODE, useUiMode } from '~/composables/useUiMode';
 
 // Renderer-scoped, not per-call: the plugin calls this once, but guard anyway
 // so an accidental second call can't double-subscribe to the WS streams.
@@ -44,6 +44,12 @@ export const useShowControl = () => {
   const selectedItemUuid = useState<string | null>('selectedItemUuid', () => null);
   const selectedItems    = useState<Set<string>>('selectedItems', () => new Set());
   const uiMode           = useState<UiMode>('useUiMode.uiMode', () => (ALWAYS_SHOW_MODE ? 'playback' : 'edit'));
+  // Per device (useUiMode): false = this device keeps its own Show Mode and
+  // neither takes the rig's nor sends its own. Selection and locale are not
+  // affected — a phone still sees and moves the shared selected cue.
+  // Through useUiMode() rather than a bare useState: that is what reads the
+  // stored choice, and it must be read before the first snapshot arrives.
+  const { followShowMode } = useUiMode();
   const currentLocale    = useState<string>('locale', () => 'en');
 
   const showMode = computed(() => uiMode.value === 'playback');
@@ -82,6 +88,9 @@ export const useShowControl = () => {
   // Flipped by the first snapshot. Until then the refs still hold whatever
   // localStorage restored, which must not be pushed at a live server.
   let hydrated = false;
+  // The rig's Show Mode as last heard, so a device that starts following
+  // again can adopt it at once instead of waiting for the next change.
+  let serverShowMode: boolean | null = null;
 
   const applyFromServer = (fn: () => void) => {
     applying = true;
@@ -102,8 +111,10 @@ export const useShowControl = () => {
   };
 
   const applyShowMode = (enabled: boolean) => {
+    serverShowMode = enabled;
     // A popped-out playlist tab stays in Show Mode whatever the rig is in.
     if (ALWAYS_SHOW_MODE) return;
+    if (!followShowMode.value) return;
     const next: UiMode = enabled ? 'playback' : 'edit';
     if (uiMode.value === next) return;
     applyFromServer(() => { uiMode.value = next; });
@@ -173,8 +184,13 @@ export const useShowControl = () => {
   });
 
   watch(uiMode, (mode) => {
-    if (applying || !hydrated) return;
+    if (applying || !hydrated || !followShowMode.value) return;
     server.setShowMode(mode === 'playback');
+  });
+
+  // Re-joining: take the rig's mode rather than impose this device's.
+  watch(followShowMode, (follow) => {
+    if (follow && serverShowMode !== null) applyShowMode(serverShowMode);
   });
 
   watch(currentLocale, (code) => {

@@ -22,7 +22,7 @@
           "internal error"
         ]
       ],
-      "sourceLine": 2028
+      "sourceLine": 2529
     },
     {
       "methods": [
@@ -41,7 +41,7 @@
       },
       "notes": "isLocal describes the socket peer; it does not exempt a caller from authentication.",
       "errors": [],
-      "sourceLine": 2040
+      "sourceLine": 2541
     },
     {
       "methods": [
@@ -76,7 +76,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 2066,
+      "sourceLine": 2567,
       "responseSchema": "ClientSession[]"
     },
     {
@@ -98,7 +98,7 @@
       },
       "notes": "setupRequired means there are no accounts, not merely that login is disabled.",
       "errors": [],
-      "sourceLine": 2143
+      "sourceLine": 2644
     },
     {
       "methods": [
@@ -170,7 +170,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 2257
+      "sourceLine": 2756
     },
     {
       "methods": [
@@ -195,7 +195,7 @@
       },
       "notes": "With authentication disabled: {\"authRequired\":false,\"user\":null}. kind is user or token. avatar is the account's picture as a data URL, or null (always null for an API token).",
       "errors": [],
-      "sourceLine": 2311
+      "sourceLine": 2812
     },
     {
       "methods": [
@@ -257,7 +257,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 2424
+      "sourceLine": 2868
     },
     {
       "methods": [
@@ -289,7 +289,7 @@
           "the user store could not be written"
         ]
       ],
-      "sourceLine": 2437
+      "sourceLine": 2881
     },
     {
       "methods": [
@@ -316,7 +316,7 @@
           "User/token store refusal; see endpoint notes for conditions."
         ]
       ],
-      "sourceLine": 2334
+      "sourceLine": 2890
     },
     {
       "methods": [
@@ -401,7 +401,138 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 2188
+      "sourceLine": 2689
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/remote/status",
+      "title": "Read phone-remote status for this browser",
+      "category": "Server and authentication",
+      "auth": "Public",
+      "apiToken": "Yes",
+      "fields": [],
+      "request": null,
+      "response": {
+        "enabled": true,
+        "authRequired": true,
+        "needsAccounts": false
+      },
+      "notes": "What the sign-in page asks before it holds a credential. authRequired says whether accounts are on. needsAccounts is true when accounts are off and the request comes from another device: phone remote works only with accounts, so the page says to set one up.",
+      "errors": [],
+      "sourceLine": 2941
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/remote",
+      "title": "Read phone-remote settings",
+      "category": "Server and authentication",
+      "auth": "Admin",
+      "apiToken": "No",
+      "fields": [],
+      "request": null,
+      "response": {
+        "enabled": true,
+        "allowedHosts": [],
+        "machineNames": [
+          "stage-pc"
+        ],
+        "port": 4480,
+        "bind": "0.0.0.0",
+        "servesUi": true,
+        "authRequired": true
+      },
+      "notes": "Only this machine (a loopback peer with a loopback Host and no forwarding headers) may manage phone remote while accounts are off; with accounts on, an administrator. A browser let in by phone remote never may. authRequired mirrors whether accounts are on; phones get in only then.",
+      "errors": [
+        [
+          "403",
+          "phone remote can only be set up on the computer running the server"
+        ]
+      ],
+      "sourceLine": 2968
+    },
+    {
+      "methods": [
+        "PATCH"
+      ],
+      "path": "/api/remote",
+      "title": "Change phone-remote settings",
+      "category": "Server and authentication",
+      "auth": "Admin",
+      "apiToken": "No",
+      "fields": [
+        [
+          "enabled",
+          "boolean",
+          "No",
+          "false",
+          "Turn remote access on or off. Needs accounts to turn on. Off closes the sockets of browsers it let in."
+        ],
+        [
+          "allowedHosts",
+          "string[]",
+          "No",
+          "[]",
+          "Extra Host names to answer to while remote access is on (for a reverse proxy)."
+        ]
+      ],
+      "request": {
+        "enabled": true
+      },
+      "response": {
+        "enabled": true,
+        "allowedHosts": [],
+        "machineNames": [
+          "stage-pc"
+        ],
+        "port": 4480,
+        "bind": "0.0.0.0",
+        "servesUi": true,
+        "authRequired": true
+      },
+      "notes": "Only this machine (a loopback peer with a loopback Host and no forwarding headers) may manage phone remote while accounts are off; with accounts on, an administrator. A browser let in by phone remote never may. Every field is validated before anything changes. While remote access is on, any request whose Host is not an IP literal, localhost, this machine's name or an allowed host is refused with 403. Phones sign in with an account, so it cannot be turned on while accounts are off; if they are turned off later, a web page on another device gets 403 on everything but the public routes and the renderer's files, and its socket is closed. Broadcasts remote_changed.",
+      "errors": [
+        [
+          "403",
+          "phone remote can only be set up on the computer running the server"
+        ],
+        [
+          "400",
+          "expected JSON"
+        ],
+        [
+          "400",
+          "expected an object"
+        ],
+        [
+          "400",
+          "enabled: expected a boolean"
+        ],
+        [
+          "400",
+          "allowedHosts: expected an array"
+        ],
+        [
+          "400",
+          "allowedHosts: expected strings"
+        ],
+        [
+          "400",
+          "invalid value"
+        ],
+        [
+          "500",
+          "could not write remote-access.json"
+        ],
+        [
+          "409",
+          "phone remote needs accounts: set up an account first"
+        ]
+      ],
+      "sourceLine": 2976
     },
     {
       "methods": [
@@ -425,7 +556,7 @@
       ],
       "notes": "createdAt is Unix seconds. Password hashes and token epochs are not exposed. avatar is a PNG, JPEG or WebP data URL, or null.",
       "errors": [],
-      "sourceLine": 2527
+      "sourceLine": 3399
     },
     {
       "methods": [
@@ -496,7 +627,7 @@
           "Password hashing or store write failed."
         ]
       ],
-      "sourceLine": 2551
+      "sourceLine": 3428
     },
     {
       "methods": [
@@ -593,7 +724,7 @@
           "User store write failed."
         ]
       ],
-      "sourceLine": 2592
+      "sourceLine": 3469
     },
     {
       "methods": [
@@ -624,7 +755,7 @@
           "User/token store refusal; see endpoint notes for conditions."
         ]
       ],
-      "sourceLine": 2636
+      "sourceLine": 3536
     },
     {
       "methods": [
@@ -670,7 +801,7 @@
           "turn the login on and sign in as an administrator to export accounts — the file contains password hashes"
         ]
       ],
-      "sourceLine": 2810
+      "sourceLine": 3570
     },
     {
       "methods": [
@@ -755,7 +886,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 2837
+      "sourceLine": 3597
     },
     {
       "methods": [
@@ -779,7 +910,7 @@
       ],
       "notes": "Timestamps are Unix seconds. createdBy and lastUsedAt can be null. No secret is returned.",
       "errors": [],
-      "sourceLine": 2681
+      "sourceLine": 3680
     },
     {
       "methods": [
@@ -859,7 +990,7 @@
           "Token store write failed."
         ]
       ],
-      "sourceLine": 2701
+      "sourceLine": 3700
     },
     {
       "methods": [
@@ -913,7 +1044,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 2758
+      "sourceLine": 3757
     },
     {
       "methods": [
@@ -940,7 +1071,7 @@
           "User/token store refusal; see endpoint notes for conditions."
         ]
       ],
-      "sourceLine": 2775
+      "sourceLine": 3774
     },
     {
       "methods": [
@@ -966,7 +1097,7 @@
           "no signed-in user — preferences are local to this surface while authentication is off"
         ]
       ],
-      "sourceLine": 2356,
+      "sourceLine": 3228,
       "responseSchema": "UserPrefs"
     },
     {
@@ -1012,7 +1143,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 2378,
+      "sourceLine": 3250,
       "responseSchema": "UserPrefs"
     },
     {
@@ -1049,7 +1180,7 @@
       },
       "notes": "Example contains one of the 13 fields. source: default/file/env/cli. value is the effective boot value; stored is the current file override or null. All registered fields apply on restart.",
       "errors": [],
-      "sourceLine": 2428,
+      "sourceLine": 3300,
       "responseSchema": "ServerConfigRead"
     },
     {
@@ -1103,7 +1234,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 2481,
+      "sourceLine": 3353,
       "responseSchema": "ServerConfigPatch"
     },
     {
@@ -1122,7 +1253,7 @@
       },
       "notes": "",
       "errors": [],
-      "sourceLine": 3109
+      "sourceLine": 4147
     },
     {
       "methods": [
@@ -1156,7 +1287,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 3113
+      "sourceLine": 4151
     },
     {
       "methods": [
@@ -1174,7 +1305,7 @@
       },
       "notes": "",
       "errors": [],
-      "sourceLine": 3131
+      "sourceLine": 4169
     },
     {
       "methods": [
@@ -1212,7 +1343,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 3134
+      "sourceLine": 4172
     },
     {
       "methods": [
@@ -1269,7 +1400,7 @@
           "internal error"
         ]
       ],
-      "sourceLine": 2974,
+      "sourceLine": 4002,
       "responseSchema": "StateSummary"
     },
     {
@@ -1326,7 +1457,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 2956
+      "sourceLine": 3955
     },
     {
       "methods": [
@@ -1379,7 +1510,7 @@
       },
       "notes": "Stops every cue at once (no fade). Kills every event: scheduled markers, jobs queued on plugin lanes, and fades events started (they stop where they are). No stopped cue fires an end event, whatever settings.stopAllFiresEvents says. The preview follows settings.stopAllStopsPreview, as for Stop All. The same as pressing Stop All twice.",
       "errors": [],
-      "sourceLine": 3245
+      "sourceLine": 3990
     },
     {
       "methods": [
@@ -1397,7 +1528,7 @@
       },
       "notes": "Empty string means no selection.",
       "errors": [],
-      "sourceLine": 3026
+      "sourceLine": 4055
     },
     {
       "methods": [
@@ -1468,7 +1599,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 3034
+      "sourceLine": 4065
     },
     {
       "methods": [
@@ -1604,7 +1735,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 3164
+      "sourceLine": 4203
     },
     {
       "methods": [
@@ -1749,7 +1880,7 @@
       },
       "notes": "Document-shaped response, not a fixed whitelist. Example is abbreviated; derived outputTargetLevels and live cueId annotations are included by the server. No client is sent a credential: in an HTTP connection's, preset's or event's headers, the value of a credential-looking header (Authorization, Proxy-Authorization, Cookie, or a name containing token, key, secret, pass, auth, session, signature or credential) is sent as \"••••••\", and an API token gets \"••••••\" for every header value. This applies to every JSON response and WebSocket frame.",
       "errors": [],
-      "sourceLine": 4155,
+      "sourceLine": 5524,
       "responseSchema": "ProjectDocument"
     },
     {
@@ -1788,7 +1919,7 @@
       },
       "notes": "No items or buses array. settings includes derived outputTargetLevels (omitted in this example for space). Fetch buses separately. For an API token, HTTP connections' header values in eventConnections are hidden.",
       "errors": [],
-      "sourceLine": 4162,
+      "sourceLine": 5536,
       "responseSchema": "ProjectHeader"
     },
     {
@@ -1825,7 +1956,7 @@
       },
       "notes": "Nested group children travel with the top-level item. Audio items have cueId when loaded. Request example uses ?offset=0&limit=100.",
       "errors": [],
-      "sourceLine": 4177,
+      "sourceLine": 5553,
       "responseSchema": "ItemPage"
     },
     {
@@ -1846,7 +1977,7 @@
       },
       "notes": "loading false does not guarantee every media file decoded; inspect item cueId and playback errors.",
       "errors": [],
-      "sourceLine": 4201
+      "sourceLine": 5577
     },
     {
       "methods": [
@@ -1904,7 +2035,7 @@
           "Path is outside configured filesystem roots."
         ]
       ],
-      "sourceLine": 4210,
+      "sourceLine": 5586,
       "responseSchema": "ProjectLoad"
     },
     {
@@ -1928,7 +2059,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 4275
+      "sourceLine": 5656
     },
     {
       "methods": [
@@ -1983,7 +2114,7 @@
           "Path is outside configured filesystem roots."
         ]
       ],
-      "sourceLine": 4554
+      "sourceLine": 5935
     },
     {
       "methods": [
@@ -2031,7 +2162,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 4623,
+      "sourceLine": 6015,
       "responseSchema": "ProjectHeader"
     },
     {
@@ -2061,7 +2192,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 4519
+      "sourceLine": 5900
     },
     {
       "methods": [
@@ -2106,7 +2237,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 5032,
+      "sourceLine": 6464,
       "responseSchema": "ProjectSettings"
     },
     {
@@ -2170,7 +2301,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 4662
+      "sourceLine": 6062
     },
     {
       "methods": [
@@ -2212,7 +2343,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 4701
+      "sourceLine": 6109
     },
     {
       "methods": [
@@ -2236,7 +2367,7 @@
           "item not found"
         ]
       ],
-      "sourceLine": 4724
+      "sourceLine": 6140
     },
     {
       "methods": [
@@ -2279,7 +2410,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 4740
+      "sourceLine": 6157
     },
     {
       "methods": [
@@ -2377,7 +2508,7 @@
           "item not loaded into engine"
         ]
       ],
-      "sourceLine": 4845
+      "sourceLine": 6264
     },
     {
       "methods": [
@@ -2400,7 +2531,7 @@
           "item not loaded into engine"
         ]
       ],
-      "sourceLine": 4867
+      "sourceLine": 6286
     },
     {
       "methods": [
@@ -2423,7 +2554,7 @@
           "item not loaded into engine"
         ]
       ],
-      "sourceLine": 4880
+      "sourceLine": 6299
     },
     {
       "methods": [
@@ -2460,7 +2591,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 4893
+      "sourceLine": 6312
     },
     {
       "methods": [
@@ -2515,7 +2646,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 4917
+      "sourceLine": 6336
     },
     {
       "methods": [
@@ -2710,7 +2841,7 @@
           "no binding at slot"
         ]
       ],
-      "sourceLine": 4942
+      "sourceLine": 6367
     },
     {
       "methods": [
@@ -2743,7 +2874,7 @@
           "unknown error enumerating devices"
         ]
       ],
-      "sourceLine": 2788,
+      "sourceLine": 3787,
       "responseSchema": "Device[]"
     },
     {
@@ -2786,7 +2917,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 2802
+      "sourceLine": 3801
     },
     {
       "methods": [
@@ -2819,7 +2950,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 2816
+      "sourceLine": 3815
     },
     {
       "methods": [
@@ -2857,7 +2988,7 @@
       ],
       "notes": "Engine IDs are separate from project UUIDs. Preview uses its own transient cue.",
       "errors": [],
-      "sourceLine": 2826,
+      "sourceLine": 3825,
       "responseSchema": "Cue[]"
     },
     {
@@ -2920,7 +3051,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 2833,
+      "sourceLine": 3832,
       "responseSchema": "Cue"
     },
     {
@@ -2962,7 +3093,7 @@
           "not found"
         ]
       ],
-      "sourceLine": 2846,
+      "sourceLine": 3845,
       "responseSchema": "Cue"
     },
     {
@@ -2986,7 +3117,7 @@
           "not found"
         ]
       ],
-      "sourceLine": 2853
+      "sourceLine": 3852
     },
     {
       "methods": [
@@ -3009,7 +3140,7 @@
           "not found"
         ]
       ],
-      "sourceLine": 2868
+      "sourceLine": 3867
     },
     {
       "methods": [
@@ -3046,7 +3177,7 @@
           "body must be JSON"
         ]
       ],
-      "sourceLine": 2880
+      "sourceLine": 3879
     },
     {
       "methods": [
@@ -3079,7 +3210,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 2901
+      "sourceLine": 3900
     },
     {
       "methods": [
@@ -3120,7 +3251,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 2910
+      "sourceLine": 3909
     },
     {
       "methods": [
@@ -3176,7 +3307,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 2922
+      "sourceLine": 3921
     },
     {
       "methods": [
@@ -3209,7 +3340,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 3202
+      "sourceLine": 4342
     },
     {
       "methods": [
@@ -3227,7 +3358,7 @@
       },
       "notes": "",
       "errors": [],
-      "sourceLine": 3211
+      "sourceLine": 4351
     },
     {
       "methods": [
@@ -3272,7 +3403,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 3213
+      "sourceLine": 4353
     },
     {
       "methods": [
@@ -3290,7 +3421,7 @@
       },
       "notes": "",
       "errors": [],
-      "sourceLine": 3240
+      "sourceLine": 4380
     },
     {
       "methods": [
@@ -3324,7 +3455,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 3242
+      "sourceLine": 4382
     },
     {
       "methods": [
@@ -3348,7 +3479,7 @@
           "invalid channel index"
         ]
       ],
-      "sourceLine": 3261
+      "sourceLine": 4401
     },
     {
       "methods": [
@@ -3387,7 +3518,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 3269
+      "sourceLine": 4409
     },
     {
       "methods": [
@@ -3407,7 +3538,7 @@
       },
       "notes": "",
       "errors": [],
-      "sourceLine": 4964
+      "sourceLine": 6391
     },
     {
       "methods": [
@@ -3457,7 +3588,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 4974
+      "sourceLine": 6401
     },
     {
       "methods": [
@@ -3475,7 +3606,7 @@
       },
       "notes": "Immediate cut. Broadcasts preview_stopped if a preview existed.",
       "errors": [],
-      "sourceLine": 5012
+      "sourceLine": 6444
     },
     {
       "methods": [
@@ -3513,7 +3644,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 3502,
+      "sourceLine": 4642,
       "sections": [
         {
           "title": "Stereo image, bass mono and pan",
@@ -3565,7 +3696,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 3501
+      "sourceLine": 4641
     },
     {
       "methods": [
@@ -3619,7 +3750,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 3292,
+      "sourceLine": 4432,
       "responseSchema": "Bus[]",
       "relatedSchemas": [
         "BusDsp"
@@ -3685,7 +3816,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 3303,
+      "sourceLine": 4443,
       "responseSchema": "Bus",
       "relatedSchemas": [
         "BusDsp"
@@ -3789,7 +3920,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 3313
+      "sourceLine": 4453
     },
     {
       "methods": [
@@ -3837,7 +3968,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 3333,
+      "sourceLine": 4473,
       "relatedSchemas": [
         "BusDsp"
       ],
@@ -4259,7 +4390,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 3504
+      "sourceLine": 4644
     },
     {
       "methods": [
@@ -4296,7 +4427,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 3373
+      "sourceLine": 4513
     },
     {
       "methods": [
@@ -4337,7 +4468,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 3390,
+      "sourceLine": 4530,
       "sections": [
         {
           "title": "Temporary DSP updates",
@@ -4414,7 +4545,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 3417
+      "sourceLine": 4557
     },
     {
       "methods": [
@@ -4437,7 +4568,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 3404
+      "sourceLine": 4544
     },
     {
       "methods": [
@@ -4479,7 +4610,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 3525,
+      "sourceLine": 4665,
       "responseSchema": "OutputMap"
     },
     {
@@ -4555,7 +4686,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 3537,
+      "sourceLine": 4677,
       "responseSchema": "OutputMap"
     },
     {
@@ -4580,7 +4711,7 @@
       ],
       "notes": "Use project buses for portable show routing; these endpoints operate directly on the engine.",
       "errors": [],
-      "sourceLine": 3564
+      "sourceLine": 4704
     },
     {
       "methods": [
@@ -4617,7 +4748,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 3584
+      "sourceLine": 4724
     },
     {
       "methods": [
@@ -4640,7 +4771,7 @@
           "not found"
         ]
       ],
-      "sourceLine": 3595
+      "sourceLine": 4735
     },
     {
       "methods": [
@@ -4677,7 +4808,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 3606
+      "sourceLine": 4746
     },
     {
       "methods": [
@@ -4714,7 +4845,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 3617
+      "sourceLine": 4757
     },
     {
       "methods": [
@@ -4778,7 +4909,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 3629
+      "sourceLine": 4769
     },
     {
       "methods": [
@@ -4834,7 +4965,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 3645
+      "sourceLine": 4785
     },
     {
       "methods": [
@@ -4883,7 +5014,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 3660
+      "sourceLine": 4800
     },
     {
       "methods": [
@@ -4989,7 +5120,7 @@
           "Path is outside configured filesystem roots."
         ]
       ],
-      "sourceLine": 3680,
+      "sourceLine": 4820,
       "responseSchema": "FileListing"
     },
     {
@@ -5039,7 +5170,7 @@
           "Path is outside configured filesystem roots."
         ]
       ],
-      "sourceLine": 3929
+      "sourceLine": 5069
     },
     {
       "methods": [
@@ -5090,7 +5221,7 @@
           "unsupported audio format: use WAV, AIFF, FLAC or MP3"
         ]
       ],
-      "sourceLine": 3946
+      "sourceLine": 5086
     },
     {
       "methods": [
@@ -5147,7 +5278,7 @@
           "unsupported audio format: use WAV, AIFF, FLAC or MP3"
         ]
       ],
-      "sourceLine": 3991
+      "sourceLine": 5151
     },
     {
       "methods": [
@@ -5192,7 +5323,7 @@
           "Path is outside configured filesystem roots."
         ]
       ],
-      "sourceLine": 4061,
+      "sourceLine": 5430,
       "responseSchema": "Metadata"
     },
     {
@@ -5252,7 +5383,7 @@
           "unknown error computing waveform"
         ]
       ],
-      "sourceLine": 4083,
+      "sourceLine": 5452,
       "responseSchema": "Waveform"
     },
     {
@@ -5322,7 +5453,7 @@
           "Path is outside configured filesystem roots."
         ]
       ],
-      "sourceLine": 4117,
+      "sourceLine": 5486,
       "responseSchema": "Waveform"
     },
     {
@@ -5379,7 +5510,7 @@
           "Path is outside configured filesystem roots."
         ]
       ],
-      "sourceLine": 4029
+      "sourceLine": 5398
     },
     {
       "methods": [
@@ -5446,7 +5577,7 @@
           "Path is outside configured filesystem roots."
         ]
       ],
-      "sourceLine": 4313
+      "sourceLine": 5694
     },
     {
       "methods": [
@@ -5487,7 +5618,7 @@
           "Handler exception (JSON parsing, type conversion or operation failure); message varies."
         ]
       ],
-      "sourceLine": 4378
+      "sourceLine": 5759
     },
     {
       "methods": [
@@ -5570,7 +5701,7 @@
           "Path is outside configured filesystem roots."
         ]
       ],
-      "sourceLine": 4422
+      "sourceLine": 5803
     },
     {
       "methods": [
@@ -5584,7 +5715,7 @@
       "fields": [],
       "request": null,
       "response": "File bytes",
-      "notes": "Crow registers this automatically at run(): serves sanitized relative names from static/ under the process working directory. It is not the public docs website and is not checked by LivePlay fsRoots. Missing files return framework 404; MIME type is based on extension. Example: GET /static/example.txt returns its contents only if that file exists. HEAD follows GET without a response body.",
+      "notes": "Crow registers this automatically at run(): serves sanitized relative names from static/ under the process working directory. It is not the public docs website and is not checked by LivePlay fsRoots. Missing files return framework 404; MIME type is based on extension. Example: GET /static/example.txt returns its contents only if that file exists. HEAD follows GET without a response body. Separately, when the server was started with --web-root and phone remote is on, every other non-/api GET or HEAD serves the renderer build from that directory (single-page fallback to index.html, nothing outside the root); otherwise 404.",
       "errors": [
         [
           "404",
@@ -9827,6 +9958,25 @@
           "id": 3
         },
         "notes": "Direct reply to set_view, so a client can leave itself out of a list of operators to follow."
+      },
+      {
+        "op": "remote_changed",
+        "purpose": "Phone remote settings changed (switched on or off, hosts)",
+        "fields": [
+          [
+            "enabled",
+            "boolean",
+            "Yes",
+            "-",
+            "Whether remote access is on. Managers re-read GET /api/remote."
+          ]
+        ],
+        "example": {
+          "type": "doc_patch",
+          "op": "remote_changed",
+          "enabled": true
+        },
+        "notes": ""
       }
     ]
   }

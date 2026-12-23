@@ -203,6 +203,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
     restart:   () => ipcRenderer.invoke('liveplay-server:restart'),
     shutdown:  () => ipcRenderer.invoke('liveplay-server:shutdown'),
     ensureRunning: () => ipcRenderer.invoke('liveplay-server:ensure-running'),
+    // [{ interface, address }] — this computer's IPv4 LAN addresses, for the
+    // phone-remote link and QR code.
+    getLanAddresses: () => ipcRenderer.invoke('liveplay-server:lan-addresses'),
     onStateChange: (callback) => {
       const listener = (_e, payload) => callback(payload);
       ipcRenderer.on('liveplay-server:state', listener);

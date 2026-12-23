@@ -483,6 +483,27 @@ onMounted(() => {
 </script>
 
 <style scoped lang="scss">
+// Phone (useCompactLayout): the bottom tab bar switches panes, so the header
+// keeps only what a remote needs — logo, name, Settings, Show Mode, clock —
+// and stays clear of the notch.
+html.is-compact {
+  .project-header {
+    min-height: 48px;
+    padding: calc(env(safe-area-inset-top) + 4px) max(var(--spacing-md), env(safe-area-inset-right))
+             4px max(var(--spacing-md), env(safe-area-inset-left));
+    column-gap: var(--spacing-sm);
+  }
+  .header-logo { width: 28px; height: 28px; }
+  .project-name { font-size: 15px; }
+  .header-right { gap: var(--spacing-sm); }
+  .header-right > .ws-bar,
+  .header-divider,
+  .autosave-toggle:not(.showmode-toggle) { display: none; }
+  .digital-clock { padding: 2px var(--spacing-sm); }
+  .clock-label { display: none; }
+  .clock-value { font-size: 15px; }
+}
+
 .project-header {
   position: relative;
   display: flex;

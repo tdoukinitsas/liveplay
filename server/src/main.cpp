@@ -256,6 +256,7 @@ struct CliOptions {
     int         port      = kDefaultPort;
     std::string bind_addr = "0.0.0.0";
     std::string pidfile;                   // optional; if set, write JSON {pid,port,startedAt}
+    std::string web_root;                  // optional; the renderer build phone remote serves
     bool        silent = false;            // --silent: no console, a tray icon instead
     bool        verbose   = false;
     int         start_delay_ms = 0;        // wait before binding (crash-restart uses this)
@@ -731,6 +732,8 @@ CliOptions parse_cli(int argc, char** argv, const std::filesystem::path& data_di
             opts.lock_server_config = true;
         } else if (a == "--pidfile") {
             if (const char* v = next_value()) opts.pidfile = v;
+        } else if (a == "--web-root") {
+            if (const char* v = next_value()) opts.web_root = v;
         } else if (a == "--silent") {
             // Acted on before parse_cli runs (see main); consumed here so it
             // is not reported as unknown.
@@ -821,6 +824,8 @@ CliOptions parse_cli(int argc, char** argv, const std::filesystem::path& data_di
                 "  -p, --port <port>     Port to listen on (default %d)\n"
                 "  -b, --bind <addr>     Interface to bind (default 0.0.0.0)\n"
                 "      --pidfile <path>  Write JSON {pid,port,startedAt} after binding\n"
+                "      --web-root <dir>  The built renderer, served to phones and tablets\n"
+                "                        while phone remote is switched on (off by default)\n"
                 "      --silent          Run without a console window, showing an icon in\n"
                 "                        the system tray (menu bar on macOS) instead\n"
                 "      --start-delay-ms <n>  Wait <n> ms before binding (used by crash-restart)\n"
@@ -1298,6 +1303,8 @@ int server_main(int argc, char** argv) {
     if (opts.max_upload_bytes)   server_cfg.max_upload_bytes   = *opts.max_upload_bytes;
     server_cfg.fs_browse_roots = opts.fs_browse_roots;
     if (opts.cors_allow_origin)  server_cfg.cors_allow_origin  = *opts.cors_allow_origin;
+    server_cfg.remote_access_file = liveplay::util::path_to_utf8(data_dir / "remote-access.json");
+    server_cfg.web_root           = opts.web_root;
 
     // What is actually in force, and who set it. Built here because this is the
     // only place that has seen all four tiers resolve; the control server just

@@ -23,6 +23,7 @@
 // =====================================================================
 import { reactive, ref, shallowRef, computed } from 'vue';
 import type { Bus, BusDsp } from '~/types/project';
+import { pageServerBase } from '~/utils/phoneRemote';
 import type {
   EventConnection,
   EventTestRequest,
@@ -52,6 +53,18 @@ export interface MissingMediaEntry {
   mediaPath: string;
 }
 
+/** GET /api/remote: phone remote settings, for this machine's Settings pane. */
+export interface RemoteSettings {
+  enabled: boolean;
+  allowedHosts: string[];
+  machineNames: string[];
+  port: number;
+  bind: string;
+  servesUi: boolean;
+  // Accounts are on.
+  authRequired?: boolean;
+}
+
 /** GET /api/outputs: the machine's logical-output map, plus the built-in names. */
 export interface OutputMapChannel { device: string; hwChannel: number }
 export interface OutputMapEntry   { name: string; channels: OutputMapChannel[] }
@@ -71,9 +84,18 @@ export function useLiveplayServer() {
   return _instance;
 }
 
+// True in a plain browser (a phone or tablet opening the page the server
+// serves for phone remote), false inside the desktop app.
+export const IN_BROWSER = typeof window !== 'undefined' && !(window as any).electronAPI;
+
 function createClient() {
   // ---- Server URL config (persisted via localStorage) ---------------
-  const defaultUrl = (typeof window !== 'undefined' &&
+  // Desktop: the stored choice, else the local server. Browser: the server
+  // that served this page, always — the UI and the API share one origin, so a
+  // phone that scanned the QR code never types an address, and a stale stored
+  // address from another venue cannot point it somewhere else.
+  const defaultUrl = (IN_BROWSER && pageServerBase()) ||
+                     (typeof window !== 'undefined' &&
                       window.localStorage?.getItem('liveplay.serverUrl')) ||
                      'http://127.0.0.1:4480';
   const serverUrl = ref<string>(defaultUrl);
@@ -110,6 +132,16 @@ function createClient() {
   const needsSetup    = ref(false);
   const authError     = ref<string | null>(null);
   const authChecked   = ref(false);
+
+  // ---- Phone remote -------------------------------------------------
+  // There is no pairing: a phone signs in with an account, and gets nowhere
+  // on a server that has none.
+  const remoteEnabled  = ref(false);
+  // Bumped on every remote_changed broadcast, so the Settings pane re-reads.
+  const remoteRevision = ref(0);
+  // This page is on a phone and the server has no accounts, so it will not
+  // let it in: the login screen says to set one up on the show computer.
+  const remoteLocked   = ref(false);
 
   function loadStoredToken(): string {
     try { return window.localStorage?.getItem('liveplay.authToken') || ''; }
@@ -344,7 +376,7 @@ function createClient() {
     // Without this the client would back off and retry forever against a 401,
     // which the operator sees as "the server is down" — the wrong diagnosis and
     // one no amount of waiting fixes. The login screen calls connect() again.
-    if (needsLogin.value) {
+    if (needsLogin.value || remoteLocked.value) {
       reconnecting.value = false;
       clearConnectionLostTimer();
       return;
@@ -353,7 +385,7 @@ function createClient() {
     // expects. Ask, then come back — checkAuth() is the only thing that can
     // tell an unauthenticated server apart from an unreachable one.
     if (!authChecked.value) {
-      void checkAuth().then(() => { if (!needsLogin.value) connect(); });
+      void checkAuth().then(() => { if (!needsLogin.value && !remoteLocked.value) connect(); });
       return;
     }
     try {
@@ -411,7 +443,8 @@ function createClient() {
 
     ws.onclose = (event) => {
       // A policy close means this session needs authorization again.
-      if (event.code === 1008) authChecked.value = false;
+      // A phone asks every time: accounts may have been switched off.
+      if (event.code === 1008 || IN_BROWSER) authChecked.value = false;
       const wasConnected = connected.value;
       connected.value = false;
       // Count pre-handshake closes — the socket bounced straight to close
@@ -505,6 +538,10 @@ function createClient() {
           // buses_patched). Refetch so a strip's warn state clears without
           // needing a reload.
           if (payload.op === 'outputs_changed') void fetchBuses();
+          if (payload.op === 'remote_changed') {
+            remoteEnabled.value = !!payload.enabled;
+            remoteRevision.value++;   // hosts changed, too
+          }
           // D12/D17 — a legacy project (pre-mixer-buses) was just migrated on
           // load. The server sends this once, to every connected client, only
           // when something actually migrated (a reload of an already-migrated
@@ -681,12 +718,14 @@ function createClient() {
       // keeping it would send a stale credential to a server that never asked.
       needsLogin.value = false;
       authUser.value   = null;
+      if (IN_BROWSER) await checkRemote();
       authChecked.value = true;
       return;
     }
 
     if (!authToken.value) {
       needsLogin.value = true;
+      if (IN_BROWSER) await checkRemote();
       authChecked.value = true;
       return;
     }
@@ -702,7 +741,24 @@ function createClient() {
         needsLogin.value = false;
       }
     } catch { /* network — same reasoning as above */ }
+    if (IN_BROWSER) await checkRemote();
     authChecked.value = true;
+  }
+
+  // Phone remote as this browser sees it: on or off, and whether the server
+  // wants accounts before it lets this page in.
+  async function checkRemote(): Promise<void> {
+    try {
+      const res = await fetch(httpBase.value + '/api/remote/status');
+      if (!res.ok) throw new Error(String(res.status));
+      const s = await res.json();
+      remoteEnabled.value = !!s.enabled;
+      remoteLocked.value  = !!s.needsAccounts;
+    } catch {
+      // An older server without phone remote, or unreachable.
+      remoteEnabled.value = false;
+      remoteLocked.value  = false;
+    }
   }
 
   async function login(name: string, password: string): Promise<boolean> {
@@ -769,6 +825,8 @@ function createClient() {
     const url = httpBase.value + path;
     // eslint-disable-next-line no-console
     console.log('[liveplay] rest start:', init?.method || 'GET', url);
+    // The credential this request goes out with. A 401 is about that one only.
+    const sentToken = authToken.value;
     let res: Response;
     try {
       res = await fetch(url, {
@@ -789,6 +847,13 @@ function createClient() {
     }
     // eslint-disable-next-line no-console
     console.log('[liveplay] rest headers:', res.status, res.statusText, 'for', url);
+    if (res.status === 401 && sentToken !== authToken.value) {
+      // Sent before this browser signed in, answered after: the refusal is
+      // about a credential it no longer holds, so it must not throw away the
+      // new one. (A request that set out a moment before sign-in used to
+      // sign the phone straight out again.)
+      throw new Error('401 — sent before the current credential');
+    }
     if (res.status === 401) {
       // The token expired, was revoked, or belongs to a server that has since
       // been re-provisioned. Whatever the cause, holding on to it only makes
@@ -918,9 +983,13 @@ function createClient() {
       return h === 'localhost' || h === '127.0.0.1' || h === '::1' || h === '[::1]';
     } catch { return false; }
   }
-  isLocalServer.value = urlLooksLocal(serverUrl.value);
+  isLocalServer.value = !IN_BROWSER && urlLooksLocal(serverUrl.value);
 
   async function refreshIsLocalServer(): Promise<void> {
+    // A browser has no native file dialogs, so "local" (which offers them) is
+    // never true for it — and behind a same-machine proxy the server's
+    // loopback test would say it is.
+    if (IN_BROWSER) { isLocalServer.value = false; return; }
     try {
       const r = await rest<{ clientIp: string; isLocal: boolean }>('/api/whoami');
       isLocalServer.value = !!r.isLocal;
@@ -1230,6 +1299,14 @@ function createClient() {
   // settings form that silently fails to save is worse than one that says it
   // could not, and the 403 a locked server answers with is a real answer the
   // pane renders rather than an error to hide.
+  // ---- Phone remote settings (this machine, or an administrator) -----
+  async function fetchRemote(): Promise<RemoteSettings> {
+    return rest<RemoteSettings>('/api/remote');
+  }
+  async function patchRemote(patch: Partial<{ enabled: boolean; allowedHosts: string[] }>): Promise<RemoteSettings> {
+    return rest<RemoteSettings>('/api/remote', { method: 'PATCH', body: JSON.stringify(patch) });
+  }
+
   async function fetchServerConfig(): Promise<any> {
     return rest<any>('/api/server/config');
   }
@@ -1902,6 +1979,14 @@ function createClient() {
     login,
     setupFirstUser,
     logout,
+
+    // phone remote
+    remoteEnabled,
+    remoteRevision,
+    remoteLocked,
+    checkRemote,
+    fetchRemote,
+    patchRemote,
 
     // lifecycle
     connect,
