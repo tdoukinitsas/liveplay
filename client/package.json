@@ -80,14 +80,14 @@
         "name": "LivePlay Project",
         "description": "LivePlay Project File",
         "role": "Editor",
-        "icon": "assets/icons/4092w/liveplay-document@4092px.png"
+        "icon": "assets/icons/native/liveplay-document.ico"
       },
       {
         "ext": "lpa",
         "name": "LivePlay Archive",
         "description": "LivePlay Project Archive",
         "role": "Editor",
-        "icon": "assets/icons/4092w/liveplay-archive@4092.png"
+        "icon": "assets/icons/native/liveplay-archive.ico"
       }
     ],
     "publish": {
@@ -127,8 +127,11 @@
         "zip"
       ],
       "minimumSystemVersion": "13.3",
-      "icon": "assets/icons/4092w/app_icon_darkmode@4092px.png",
+      "icon": "assets/icons/native/liveplay.icns",
       "category": "public.app-category.music",
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "macOS asks this when your sound output also has inputs. LivePlay only plays sound and never records, so you can choose either."
+      },
       "extraResources": [
         {
           "from": "../server/build/liveplay-server",

@@ -84,6 +84,9 @@ BINARY="$(cd "$(dirname "$0")" && pwd)/liveplay-server"
   // a second after handing off to Terminal, so a Dock icon would just flicker.
   // LSArchitecturePriority: with a script as its executable the bundle names no
   // architecture, and an Apple Silicon Mac may ask to install Rosetta for it.
+  // NSMicrophoneUsageDescription: opening an output that also has inputs makes
+  // macOS ask for the microphone, and without this text it ends the program.
+  // In Terminal the question is Terminal's; this is for when it can't be opened.
   console.log('[build-server-app-mac] Creating Info.plist...');
   const infoPlist = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -112,6 +115,8 @@ BINARY="$(cd "$(dirname "$0")" && pwd)/liveplay-server"
     <string>arm64</string>
     <string>x86_64</string>
   </array>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>macOS asks this when your sound output also has inputs. LivePlay only plays sound and never records, so you can choose either.</string>
   <key>LSUIElement</key>
   <true/>
   <key>NSHighResolutionCapable</key>
