@@ -134,11 +134,14 @@ function createClient() {
   const authChecked   = ref(false);
 
   // ---- Phone remote -------------------------------------------------
-  // There is no pairing. On the venue network a browser gets in like any
-  // client (signing in only when the server has accounts).
+  // There is no pairing: a phone signs in with an account, and gets nowhere
+  // on a server that has none.
   const remoteEnabled  = ref(false);
   // Bumped on every remote_changed broadcast, so the Settings pane re-reads.
   const remoteRevision = ref(0);
+  // This page is on a phone and the server has no accounts, so it will not
+  // let it in: the login screen says to set one up on the show computer.
+  const remoteLocked   = ref(false);
 
   function loadStoredToken(): string {
     try { return window.localStorage?.getItem('liveplay.authToken') || ''; }
@@ -373,7 +376,7 @@ function createClient() {
     // Without this the client would back off and retry forever against a 401,
     // which the operator sees as "the server is down" — the wrong diagnosis and
     // one no amount of waiting fixes. The login screen calls connect() again.
-    if (needsLogin.value) {
+    if (needsLogin.value || remoteLocked.value) {
       reconnecting.value = false;
       clearConnectionLostTimer();
       return;
@@ -382,7 +385,7 @@ function createClient() {
     // expects. Ask, then come back — checkAuth() is the only thing that can
     // tell an unauthenticated server apart from an unreachable one.
     if (!authChecked.value) {
-      void checkAuth().then(() => { if (!needsLogin.value) connect(); });
+      void checkAuth().then(() => { if (!needsLogin.value && !remoteLocked.value) connect(); });
       return;
     }
     try {
@@ -440,7 +443,8 @@ function createClient() {
 
     ws.onclose = (event) => {
       // A policy close means this session needs authorization again.
-      if (event.code === 1008) authChecked.value = false;
+      // A phone asks every time: accounts may have been switched off.
+      if (event.code === 1008 || IN_BROWSER) authChecked.value = false;
       const wasConnected = connected.value;
       connected.value = false;
       // Count pre-handshake closes — the socket bounced straight to close
@@ -741,16 +745,19 @@ function createClient() {
     authChecked.value = true;
   }
 
-  // Phone remote as this browser sees it: on or off.
+  // Phone remote as this browser sees it: on or off, and whether the server
+  // wants accounts before it lets this page in.
   async function checkRemote(): Promise<void> {
     try {
       const res = await fetch(httpBase.value + '/api/remote/status');
       if (!res.ok) throw new Error(String(res.status));
       const s = await res.json();
       remoteEnabled.value = !!s.enabled;
+      remoteLocked.value  = !!s.needsAccounts;
     } catch {
       // An older server without phone remote, or unreachable.
       remoteEnabled.value = false;
+      remoteLocked.value  = false;
     }
   }
 
@@ -1976,6 +1983,7 @@ function createClient() {
     // phone remote
     remoteEnabled,
     remoteRevision,
+    remoteLocked,
     checkRemote,
     fetchRemote,
     patchRemote,

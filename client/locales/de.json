@@ -496,7 +496,7 @@
     "intro": "Steuere die Show von einem Handy oder Tablet im selben Netzwerk. Das Gerät öffnet die Adresse dieses Servers im Browser.",
     "onlyHere": "Die Handy-Fernbedienung lässt sich nur am Rechner einrichten, auf dem der Server läuft, oder von einem Administrator.",
     "enable": "Handys und Tablets dürfen diese Show steuern",
-    "enableHelp": "Standardmäßig aus. Solange es an ist, kann jedes Handy oder Tablet in diesem Netzwerk, das die Adresse öffnet, die Show steuern. Server-Einstellungen, Konten und Dateien bleiben tabu.",
+    "enableHelp": "Standardmäßig aus. Solange es an ist, kann jedes Handy oder Tablet in diesem Netzwerk die Adresse öffnen und sich mit einem Konto anmelden, um die Show zu steuern.",
     "noUi": "Dieser Server wurde ohne Weboberfläche (--web-root) gestartet, Handys bekommen also nichts angezeigt. Die Desktop-App übergibt sie automatisch.",
     "loopbackOnly": "Der Server lauscht nur auf {bind}, kein anderes Gerät erreicht ihn. Ändere „bind“ im Bereich Server.",
     "accountsOn": "Konten sind aktiv: Handys melden sich mit einem Konto an.",
@@ -509,7 +509,9 @@
     "allowedHosts": "Zusätzliche Hostnamen",
     "allowedHostsHelp": "Einer pro Zeile. Solange die Handy-Fernbedienung an ist, antwortet der Server nur auf IP-Adressen, localhost und die Namen dieses Rechners ({names}). Trage den Namen ein, den ein Proxy verwendet.",
     "save": "Speichern",
-    "accountsOff": "Es gibt keine PIN: Jeder in diesem Netzwerk, der die Adresse öffnet, kann die Show steuern. Damit sich jedes Handy anmelden muss, richte Konten ein."
+    "accountsOff": "Konten sind aus, daher kommt kein Handy herein. Schalte die Konten wieder ein oder die Handy-Fernbedienung aus.",
+    "needsAccounts": "Handys melden sich mit einem Konto an. Richte zuerst ein Konto ein.",
+    "openAccounts": "Konten öffnen"
   },
   "connectionLost": {
     "title": "Verbindung verloren",
@@ -1767,5 +1769,12 @@
         }
       }
     }
+  },
+  "remoteLock": {
+    "title": "Zuerst ein Konto einrichten",
+    "message": "Handys und Tablets melden sich an, um die Show zu steuern. Dieses LivePlay hat noch keine Konten, oder sie sind ausgeschaltet.",
+    "stepAccount": "Öffne auf dem Show-Rechner Einstellungen → Konten und lege ein Konto an oder schalte die Konten wieder ein.",
+    "stepReload": "Tippe dann auf „Erneut prüfen“ und melde dich damit an.",
+    "checkAgain": "Erneut prüfen"
   }
 }

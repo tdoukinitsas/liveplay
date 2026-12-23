@@ -1,7 +1,29 @@
 <template>
   <transition name="fade">
     <div v-if="visible" class="lgn-overlay">
-      <div class="lgn-dialog">
+      <!-- Phone remote on a server without accounts. A phone only gets in by
+           signing in, so there is no form: the way in is an account, made on
+           the show computer. -->
+      <div v-if="locked" class="lgn-dialog">
+        <div class="lgn-header">
+          <span class="material-symbols-rounded lgn-icon">person_add</span>
+          <h2>{{ t('remoteLock.title') }}</h2>
+        </div>
+        <p class="lgn-body">{{ t('remoteLock.message') }}</p>
+        <ol class="lgn-steps">
+          <li>{{ t('remoteLock.stepAccount') }}</li>
+          <li>{{ t('remoteLock.stepReload') }}</li>
+        </ol>
+        <div class="lgn-actions">
+          <button class="lgn-btn primary" type="button" :disabled="busy" @click="checkAgain">
+            <span v-if="busy" class="material-symbols-rounded lgn-spinner">progress_activity</span>
+            <span v-else class="material-symbols-rounded">refresh</span>
+            <span>{{ t('remoteLock.checkAgain') }}</span>
+          </button>
+        </div>
+      </div>
+
+      <div v-else class="lgn-dialog">
         <div class="lgn-header">
           <span class="material-symbols-rounded lgn-icon">
             {{ isSetup ? 'person_add' : 'lock' }}
@@ -103,7 +125,8 @@ const busy     = ref(false);
 const localError = ref<string | null>(null);
 const nameInput  = ref<HTMLInputElement | null>(null);
 
-const visible = computed(() => !!server.needsLogin);
+const locked  = computed(() => !!server.remoteLocked);
+const visible = computed(() => !!server.needsLogin || locked.value);
 // The same screen does both jobs: a server with no accounts is asking to be
 // set up, not asking who you are. Splitting them into two components would
 // duplicate the form and the plumbing to say one different sentence.
@@ -124,6 +147,19 @@ watch(visible, (shown) => {
   confirm.value = '';
   void nextTick(() => nameInput.value?.focus());
 });
+
+// ---- A phone, before there are accounts -----------------------------------
+// Ask again: somebody may have made the account on the show computer by now.
+async function checkAgain() {
+  if (busy.value) return;
+  busy.value = true;
+  try {
+    await server.checkAuth();
+    if (!server.needsLogin && !server.remoteLocked) server.connect();
+  } finally {
+    busy.value = false;
+  }
+}
 
 async function submit() {
   if (busy.value || !canSubmit.value) return;
@@ -230,6 +266,7 @@ function openServerSettings() {
   margin: 0;
 }
 .lgn-actions { display: flex; gap: 8px; margin-top: 4px; }
+.lgn-steps + .lgn-actions { margin-top: 16px; }
 .lgn-btn {
   display: inline-flex;
   align-items: center;

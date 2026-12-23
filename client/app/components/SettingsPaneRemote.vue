@@ -22,7 +22,7 @@
            ============================================================ -->
       <section class="settings-field">
         <label class="settings-label settings-label--checkbox">
-          <input type="checkbox" :checked="settings.enabled" :disabled="busy" @change="toggle" />
+          <input type="checkbox" :checked="settings.enabled" :disabled="busy || (!settings.enabled && !accountsOn)" @change="toggle" />
           {{ t('remote.enable') }}
         </label>
         <p class="settings-help">{{ t('remote.enableHelp') }}</p>
@@ -30,11 +30,14 @@
         <p v-if="loopbackOnly" class="settings-help settings-help--warn">
           {{ t('remote.loopbackOnly', { bind: settings.bind }) }}
         </p>
-        <p v-if="server.authRequired" class="settings-help settings-help--muted">{{ t('remote.accountsOn') }}</p>
-        <p v-else-if="settings.enabled" class="settings-help settings-help--warn">{{ t('remote.accountsOff') }}</p>
+        <p v-if="accountsOn" class="settings-help settings-help--muted">{{ t('remote.accountsOn') }}</p>
+        <p v-else class="settings-help settings-help--warn">
+          {{ settings.enabled ? t('remote.accountsOff') : t('remote.needsAccounts') }}
+          <button class="settings-link" type="button" @click="openSettings('users')">{{ t('remote.openAccounts') }}</button>
+        </p>
       </section>
 
-      <template v-if="settings.enabled">
+      <template v-if="settings.enabled && accountsOn">
         <!-- ==========================================================
              2. How a phone gets here: the address, as text and as a QR
              code. The address only, never a credential.
@@ -90,6 +93,7 @@ import { IN_BROWSER } from '~/composables/useLiveplayServer';
 
 const { t } = useLocalization();
 const server = useLiveplayServer();
+const { open: openSettings } = useSettingsPage();
 
 const settings    = ref<RemoteSettings | null>(null);
 const forbidden   = ref(false);
@@ -101,6 +105,9 @@ const lanAddresses = ref<string[]>([]);
 const selectedUrl  = ref('');
 
 const inBrowser = IN_BROWSER;
+
+// Phones sign in, so there have to be accounts before this can be switched on.
+const accountsOn = computed(() => !!settings.value?.authRequired);
 
 function adopt(s: RemoteSettings) {
   settings.value = s;
@@ -189,8 +196,8 @@ onMounted(async () => {
   } catch { /* not the desktop app: the server URL is offered instead */ }
 });
 
-// Another desk flipped it.
-watch(() => server.remoteRevision, () => { if (!busy.value) void load(); });
+// Another desk flipped it, or accounts were switched on or off.
+watch([() => server.remoteRevision, () => server.authRequired], () => { if (!busy.value) void load(); });
 </script>
 
 <style lang="scss" scoped>
@@ -229,6 +236,15 @@ a.settings-btn { text-decoration: none; }
 .settings-inline-form { margin-top: 8px; }
 .settings-help--muted { opacity: 0.6; font-size: 12px; }
 .settings-help--warn  { color: #ffc400; }
+.settings-link {
+  background: none;
+  border: none;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
 
 .remote-connect { display: flex; gap: 20px; align-items: flex-start; flex-wrap: wrap; }
 .remote-connect-text { flex: 1 1 260px; min-width: 0; }

@@ -496,7 +496,7 @@
     "intro": "Run the show from a phone or tablet on the same network. The phone opens this server's address in its browser.",
     "onlyHere": "Phone remote can only be set up on the computer running the server, or by an administrator.",
     "enable": "Allow phones and tablets to control this show",
-    "enableHelp": "Off by default. While it is on, any phone or tablet on this network that opens the address can run the show. It cannot change server settings, accounts or files.",
+    "enableHelp": "Off by default. While it is on, any phone or tablet on this network can open the address and sign in with an account to run the show.",
     "noUi": "This server was started without the web interface (--web-root), so phones get nothing to open. The desktop app passes it automatically.",
     "loopbackOnly": "The server only listens on {bind}, so no other device can reach it. Change “bind” on the Server pane.",
     "accountsOn": "Accounts are on: phones sign in with an account.",
@@ -509,7 +509,9 @@
     "allowedHosts": "Extra host names",
     "allowedHostsHelp": "One per line. While phone remote is on, the server only answers to IP addresses, localhost and this computer's names ({names}). Add the name a proxy uses.",
     "save": "Save",
-    "accountsOff": "There is no PIN: anyone on this network who opens the address can run the show. To make each phone sign in, set up accounts."
+    "accountsOff": "Accounts are off, so no phone gets in. Switch accounts on again, or switch phone remote off.",
+    "needsAccounts": "Phones sign in with an account. Set up an account first.",
+    "openAccounts": "Open Accounts"
   },
   "connectionLost": {
     "title": "Connection Lost",
@@ -1767,5 +1769,12 @@
         }
       }
     }
+  },
+  "remoteLock": {
+    "title": "Set Up an Account First",
+    "message": "Phones and tablets sign in to run the show, and this LivePlay has no accounts yet, or they are switched off.",
+    "stepAccount": "On the show computer, open Settings → Accounts and create an account, or switch accounts on again.",
+    "stepReload": "Then tap Check again and sign in with it.",
+    "checkAgain": "Check again"
   }
 }
