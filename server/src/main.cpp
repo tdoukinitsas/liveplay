@@ -8,6 +8,7 @@
 // ============================================================================
 #include "liveplay/audio/engine.hpp"
 #include "liveplay/core/backup_manager.hpp"
+#include "liveplay/core/data_dir.hpp"
 #include "liveplay/core/project_state.hpp"
 #include "liveplay/core/server_config.hpp"
 #include "liveplay/core/user_prefs.hpp"
@@ -560,12 +561,12 @@ std::filesystem::path per_user_data_dir() {
 // Where the server keeps what it writes: liveplay.json (unless --config names
 // another), users.json, outputs.json, prefs/, logs/ and the crash records.
 //
-// --data-dir, then LIVEPLAY_DATA_DIR, then beside the executable - which is
-// where all of it has always lived, so a portable or per-user install keeps
-// its accounts across this change. Only when that folder cannot be written
-// (the .deb under /opt, the AppImage's read-only mount, a per-machine Windows
-// install) does it move to a per-user directory. Before this, such an install
-// booted fine and then failed every save (#76).
+// --data-dir, then LIVEPLAY_DATA_DIR, then beside the executable, which suits a
+// portable or self-built server. A per-user directory is used instead when that
+// folder cannot be written (the .deb under /opt, the AppImage's read-only
+// mount, a per-machine Windows install), where every save used to fail (#76);
+// and when it is part of an install, because the next update deletes it (see
+// data_dir.hpp).
 std::filesystem::path choose_data_dir(int argc, char** argv,
                                       const std::filesystem::path& exe_dir) {
     namespace fs = std::filesystem;
@@ -584,10 +585,12 @@ std::filesystem::path choose_data_dir(int argc, char** argv,
     if (const char* v = std::getenv("LIVEPLAY_DATA_DIR"); v && *v)
         return named(liveplay::util::utf8_to_path(v), "LIVEPLAY_DATA_DIR");
 
-    if (dir_is_writable(exe_dir)) return exe_dir;
+    const bool exe_dir_writable = dir_is_writable(exe_dir);
+    if (exe_dir_writable && !liveplay::core::is_replaced_by_updates(exe_dir)) return exe_dir;
 
     const fs::path user_dir = per_user_data_dir();
     if (user_dir.empty() || !dir_is_writable(user_dir)) {
+        if (exe_dir_writable) return exe_dir;
         Logger::warn("'{}' is not writable and no per-user directory is available - "
                      "settings, accounts and preferences will fail to save. Pass "
                      "--data-dir to choose one.",
@@ -598,19 +601,10 @@ std::filesystem::path choose_data_dir(int argc, char** argv,
     // A file an administrator placed beside the executable is still the
     // installation's intent; carry it over once rather than ignore it. Never
     // overwrite: after the first run the copy here is the one being edited.
-    // secret.key too: every show this installation sealed depends on it, so a
-    // data folder that moves without it strands their credentials (R2-20).
-    for (const char* name : {"liveplay.json", "users.json", "outputs.json", "secret.key"}) {
-        std::error_code ec;
-        const fs::path from = exe_dir / name, to = user_dir / name;
-        if (fs::exists(from, ec) && !fs::exists(to, ec)) {
-            fs::copy_file(from, to, ec);
-            if (ec) {
-                Logger::warn("Could not copy '{}' to '{}': {}",
-                             liveplay::util::path_to_utf8(from),
-                             liveplay::util::path_to_utf8(to), ec.message());
-            }
-        }
+    for (const auto& failure : liveplay::core::carry_over_data(exe_dir, user_dir)) {
+        Logger::warn("Could not copy '{}' to '{}': {}",
+                     liveplay::util::path_to_utf8(exe_dir),
+                     liveplay::util::path_to_utf8(user_dir), failure);
     }
     return user_dir;
 }
@@ -904,8 +898,11 @@ static bool is_port_in_use(const std::string& addr, uint16_t port) {
 #if defined(_WIN32)
     SOCKET s = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (s == INVALID_SOCKET) return false;
+    // Exclusive, not SO_REUSEADDR: on Windows that one lets a second listener
+    // bind a port that is already being served, so the probe reported every
+    // port free and two servers could end up running on 4480.
     BOOL opt = TRUE;
-    setsockopt(s, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&opt), sizeof(opt));
+    setsockopt(s, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, reinterpret_cast<const char*>(&opt), sizeof(opt));
     sockaddr_in sa{};
     sa.sin_family = AF_INET;
     sa.sin_port   = htons(port);
@@ -932,7 +929,7 @@ static bool is_port_in_use(const std::string& addr, uint16_t port) {
 // Returns the PID string of the process holding tcp:PORT, or "" if unknown.
 static std::string find_pid_on_port(uint16_t port) {
     char cmd[128];
-    std::snprintf(cmd, sizeof(cmd), "lsof -ti tcp:%u 2>/dev/null", static_cast<unsigned>(port));
+    std::snprintf(cmd, sizeof(cmd), "lsof -ti tcp:%u -sTCP:LISTEN 2>/dev/null", static_cast<unsigned>(port));
     FILE* fp = popen(cmd, "r");
     if (!fp) return {};
     char buf[64] = {};
@@ -980,6 +977,20 @@ static bool show_macos_port_conflict_dialog(int port, const std::string& pid) {
 
 } // namespace
 
+// One argument as the crash restart must spell it: it goes back through a
+// command line (CreateProcess) or a shell, and a --data-dir has spaces in it.
+static std::string quote_argument(const std::string& arg) {
+#if defined(_WIN32)
+    if (!arg.empty() && arg.find_first_of(" \t") == std::string::npos) return arg;
+    // A backslash before the closing quote would escape it: "C:\Show\" .
+    std::string out = "\"" + arg;
+    for (auto i = arg.size(); i > 0 && arg[i - 1] == '\\'; --i) out += '\\';
+    return out + "\"";
+#else
+    return liveplay::shell_quote(arg);
+#endif
+}
+
 int server_main(int argc, char** argv) {
     using namespace liveplay;
     namespace audio = liveplay::audio;
@@ -988,6 +999,7 @@ int server_main(int argc, char** argv) {
 
 #if defined(_WIN32)
     SetConsoleTitle(L"LivePlay Server");
+    Logger::disable_console_selection();
     // Set the taskbar icon to the embedded IDI_APPICON resource. Console
     // windows use conhost.exe's icon by default; we must push ours explicitly.
     {
@@ -1058,7 +1070,7 @@ int server_main(int argc, char** argv) {
         const std::string_view a{argv[i]};
         if ((a == "--pidfile") && i + 1 < argc) { ++i; continue; }
         if (!restart_args.empty()) restart_args += ' ';
-        restart_args += argv[i];
+        restart_args += quote_argument(argv[i]);
     }
 
     // Crash logs go to data_dir/crash-logs by default; set_crash_project_dir
@@ -1537,9 +1549,8 @@ int server_main(int argc, char** argv) {
                 now - last_resume_snap).count() >= 2000) {
             const auto snap = project->current_playback_snapshot();
             if (!snap.project_file.empty()) {
-                namespace fs = std::filesystem;
-                set_crash_project_dir(
-                    fs::path{snap.project_file}.parent_path().string());
+                set_crash_project_dir(util::path_to_utf8(
+                    util::utf8_to_path(snap.project_file).parent_path()));
                 update_crash_resume_state(snap.project_file,
                                           snap.item_uuid,
                                           snap.position_sec);
