@@ -1733,6 +1733,7 @@ void ProjectState::forget_sequenced_items() {
     {
         std::lock_guard slock{sequencer_mutex_};
         sequenced_items_.clear();
+        ducks_.release_all();
         sequencer_epoch_.fetch_add(1, std::memory_order_acq_rel);
     }
     cancel_delayed_advances();
@@ -2078,6 +2079,7 @@ void ProjectState::start_async_mirror() {
                 std::string uuid;
                 std::filesystem::path path;
                 audio::CueId cue_id;
+                meta::AudioFileMetadata md;
             };
             std::vector<std::future<Loaded>> in_flight;
             std::vector<Loaded> done;
@@ -2092,7 +2094,10 @@ void ProjectState::start_async_mirror() {
                 if (in_flight.size() >= concurrency) drain_one();
                 in_flight.push_back(std::async(std::launch::async,
                     [this, u = uuid, p = path]() -> Loaded {
-                        return { u, p, engine_.load_cue_no_route(p) };
+                        // The tags here too: read under the project lock, as
+                        // they were, they held up GO and Stop for as long as
+                        // a slow network share took to give them all.
+                        return { u, p, engine_.load_cue_no_route(p), meta::read_metadata(p) };
                     }));
             }
             while (!in_flight.empty()) drain_one();
@@ -2124,7 +2129,7 @@ void ProjectState::start_async_mirror() {
                     CueMeta meta;
                     meta.id           = l.cue_id;
                     meta.file_path    = l.path;
-                    const auto md     = meta::read_metadata(l.path);
+                    const auto& md    = l.md;
                     meta.display_name = md.title.empty()
                                           ? util::path_to_utf8(l.path.filename())
                                           : md.title;
@@ -2149,7 +2154,7 @@ void ProjectState::start_async_mirror() {
                             const float lin = it["volume"].get<float>();
                             const float db  = (lin <= 0.0001f) ? -120.0f :
                                                 20.0f * std::log10(lin);
-                            cue->set_gain_db(db);
+                            ducks_.set_own_level(cit->second, db, audio::PlaybackItem::kDefaultGainRamp);
                         }
                         if (it.contains("playFade") && it["playFade"].is_number()) {
                             cue->set_fade_in(std::chrono::milliseconds{
@@ -2554,7 +2559,7 @@ void ProjectState::apply_item_properties_locked(const json& item,
         const float lin = item["volume"].get<float>();
         const float db  = (lin <= 0.0001f) ? -120.0f :
                             20.0f * std::log10(lin);
-        cue->set_gain_db(db);
+        ducks_.set_own_level(cue_id, db, audio::PlaybackItem::kDefaultGainRamp);
     }
     if (item.contains("playFade") && item["playFade"].is_number()) {
         cue->set_fade_in(std::chrono::milliseconds{
@@ -2675,7 +2680,7 @@ void ProjectState::rename_cue(const audio::CueId& id, std::string new_name) {
 }
 
 void ProjectState::set_cue_gain_db(const audio::CueId& id, float db) {
-    if (auto* item = engine_.find_cue(id)) item->set_gain_db(db);
+    ducks_.set_own_level(id, db, audio::PlaybackItem::kDefaultGainRamp);
     std::lock_guard lock{mutex_};
     auto it = cues_.find(id.value);
     if (it != cues_.end()) it->second.gain_db = db;
@@ -3106,6 +3111,7 @@ bool ProjectState::save(const std::filesystem::path& path) const {
         // healthy, then rename it over the target. A write error, disk-full, or
         // crash therefore never truncates or corrupts the previous good file —
         // the documented "preserve previous state on failure" contract. 
+        std::lock_guard save_lock{save_mutex_};
         std::filesystem::path tmp = path;
         tmp += ".tmp";
         {
@@ -3759,7 +3765,7 @@ bool ProjectState::update_item(const std::string& uuid, const json& patch) {
                         const float lin = it["volume"].get<float>();
                         const float db  = (lin <= 0.0001f) ? -120.0f :
                                             20.0f * std::log10(lin);
-                        cue->set_gain_db(db);
+                        ducks_.set_own_level(cit->second, db, audio::PlaybackItem::kDefaultGainRamp);
                     }
                     if (it.contains("playFade") && it["playFade"].is_number()) {
                         cue->set_fade_in(std::chrono::milliseconds{
@@ -3938,6 +3944,16 @@ bool ProjectState::update_item(const std::string& uuid, const json& patch) {
 
 bool ProjectState::remove_item(const std::string& uuid) {
     bool removed = false;
+    bool was_next = false;   // the cue armed as Up Next went with it
+    // Caller holds mutex_.
+    const auto next_exists = [&] {
+        bool found = false;
+        if (!next_item_override_.empty())
+            for_each_item(document_, [&](json& it, const std::string&) {
+                found = found || it.value("uuid", std::string{}) == next_item_override_;
+            });
+        return found;
+    };
     std::function<bool(json&)> erase_from;
     erase_from = [&](json& arr) -> bool {
         if (!arr.is_array()) return false;
@@ -3959,6 +3975,7 @@ bool ProjectState::remove_item(const std::string& uuid) {
         // Undo puts a deleted cue back with what its client was shown: its
         // events' own credentials are remembered for that (R2-19).
         remember_event_secrets(document_, recent_event_secrets_);
+        was_next = next_exists();
         if (document_.contains("items")) {
             removed = erase_from(document_["items"]);
         }
@@ -3975,7 +3992,10 @@ bool ProjectState::remove_item(const std::string& uuid) {
                       arr.end());
         }
         if (removed) unload_gone_cues_locked();
+        was_next = was_next && !next_exists();
     }
+    // Left armed, GO would try to fire a cue that isn't there and do nothing.
+    if (was_next) set_next_item_override("", /*manual=*/false);
     return removed;
 }
 
@@ -4321,8 +4341,7 @@ bool ProjectState::play_item(const std::string& uuid,
         }
     }
 
-    // Snapshot original gains for duck-others before applying ducking.
-    std::vector<DuckedEntry> ducks_made;
+    DuckLedger::Token duck_token = 0;
 
     // Apply ducking to other cues before triggering the new one.
     if (ducking_mode == "stop-all") {
@@ -4340,15 +4359,17 @@ bool ProjectState::play_item(const std::string& uuid,
             if (stops_use_item_fade && pi->stop_fade().count() > 0) pi->stop();
             else                                                    pi->stop(fade_ms);
         }
+        // Any ducker among them has gone, and this cue may be one it was
+        // holding down: back to its own level before it starts.
+        ducks_.release_all();
     } else if (ducking_mode == "duck-others") {
         const float lin = std::clamp(duck_level, 0.0f, 1.0f);
         const float db  = (lin <= 0.0001f) ? -120.0f : 20.0f * std::log10(lin);
+        ducks_.free(target_cue);
+        duck_token = ducks_.next_token();
         for (auto& cid : other_cues) {
             if (!exclude_from_ducking.empty() && cid == exclude_from_ducking) continue;
-            if (auto* pi = engine_.find_cue(cid)) {
-                ducks_made.push_back({cid, pi->gain_db(), duck_release});
-                pi->set_gain_db(db, duck_attack);
-            }
+            ducks_.duck(duck_token, cid, db, duck_attack, duck_release);
         }
     }
     // "no-ducking" → do nothing.
@@ -4489,7 +4510,7 @@ bool ProjectState::play_item(const std::string& uuid,
         si.end_action        = end_behavior_action;
         si.goto_target_uuid  = end_behavior_target_uuid;
         si.goto_target_index = end_behavior_target_index;
-        si.ducked        = std::move(ducks_made);
+        si.duck_token    = duck_token;
         si.display_name  = display_name_snapshot;
         si.events        = std::move(events_snapshot);
         si.marker_chain  = events::inherited_marker_chain();
@@ -4503,7 +4524,10 @@ bool ProjectState::play_item(const std::string& uuid,
         events_->cancel_item(uuid);
 
         std::lock_guard slock{sequencer_mutex_};
-        // Remove any prior sequencer entry for this item (re-play case).
+        // Remove any prior sequencer entry for this item (re-play case). What
+        // it ducked, this play has taken over by now.
+        for (const auto& x : sequenced_items_)
+            if (x.uuid == uuid) ducks_.release(x.duck_token);
         sequenced_items_.erase(
             std::remove_if(sequenced_items_.begin(), sequenced_items_.end(),
                            [&](const SequencedItem& x){ return x.uuid == uuid; }),
@@ -4686,7 +4710,7 @@ bool ProjectState::stop_item(const std::string& uuid, std::optional<long long> f
         auto it = std::find_if(sequenced_items_.begin(), sequenced_items_.end(),
                                [&](const SequencedItem& si){ return si.uuid == uuid; });
         if (it != sequenced_items_.end()) {
-            restore_ducked(it->ducked);
+            ducks_.release(it->duck_token);
             if (!it->end_fired) collect_event_fires(*it, "end", end_fires);
             sequenced_items_.erase(it);
         }
@@ -4799,6 +4823,7 @@ void ProjectState::stop_all_cues(std::optional<long long> fade_ms, bool panic, b
     // and tells every client — the engine fade alone left the card stuck on
     // "previewing" (#60).
     engine_.stop_all(fade, /*force_fade=*/force, preview);
+    ducks_.release_all();
     if (stops_preview && !preview.empty()) stop_preview_if(preview, fade);
 }
 
@@ -9842,15 +9867,21 @@ void ProjectState::sequencer_loop() {
                     continue;
                 }
 
+                // Stopped by something other than the sequencer or stop_item
+                // (an engine-level stop): the cues it ducked come back too.
+                if (ts == audio::TransportState::Stopped && si.duck_token != 0) {
+                    ducks_.release(si.duck_token);
+                    si.duck_token = 0;
+                }
+
                 // Start Next marker: fires once when the playhead crosses it,
                 // independent of effective_end (it needs no known duration).
                 if (!si.start_next_triggered && si.start_next_time > 0.0 &&
                     pos >= si.start_next_time) {
                     si.start_next_triggered = true;
                     pending.push_back({si, PendingAction::Kind::StartNext});
-                    // The pending copy owns the duck-restore now; clear so a
-                    // later Cleanup/end can't restore stale gains a second time.
-                    si.ducked.clear();
+                    // The pending copy releases what it ducked.
+                    si.duck_token = 0;
                     // A marker fade behaves like a begun stop-fade: when the
                     // transport settles to Stopped, the StopFadeEnded path
                     // removes the item (its advance is suppressed below).
@@ -9882,13 +9913,12 @@ void ProjectState::sequencer_loop() {
                     // Seamless auto-advance: start the next cue a hair before this
                     // one's out-point so there's no audible gap. Mark the item so
                     // its natural end doesn't advance a second time (reuse the
-                    // start_next suppression path in handle_item_ended), and take
-                    // ownership of the duck-restore here so Cleanup/NaturalEnd
-                    // can't double-restore stale gains.
+                    // start_next suppression path in handle_item_ended). The
+                    // pending copy releases what it ducked.
                     si.advance_triggered   = true;
                     si.start_next_triggered = true;
                     pending.push_back({si, PendingAction::Kind::SeamlessAdvance});
-                    si.ducked.clear();
+                    si.duck_token = 0;
                 }
             }
 
@@ -9956,7 +9986,7 @@ void ProjectState::sequencer_loop() {
 
             case PendingAction::Kind::Crossfade: {
                 // Restore ducked gains so the new cue's ducking applies fresh.
-                restore_ducked(p.item.ducked);
+                ducks_.release(p.item.duck_token);
                 // Fade out the old cue over the crossfade window.
                 if (auto* pi = engine_.find_cue(p.item.cue_id)) {
                     pi->stop_with_fade(std::chrono::milliseconds{
@@ -9994,7 +10024,7 @@ void ProjectState::sequencer_loop() {
             case PendingAction::Kind::StartNext: {
                 // Restore gains this cue ducked so the incoming cue's own
                 // ducking applies fresh (mirrors the Crossfade path).
-                restore_ducked(p.item.ducked);
+                ducks_.release(p.item.duck_token);
                 // Optional radio-style tail: begin fading this cue out at
                 // the marker (over its fadeOutDuration). Without it the cue
                 // simply plays on to its natural end underneath the next one.
@@ -10036,7 +10066,7 @@ void ProjectState::sequencer_loop() {
             case PendingAction::Kind::SeamlessAdvance: {
                 // Restore gains this cue ducked so the incoming cue's own
                 // ducking applies fresh (mirrors Crossfade / StartNext).
-                restore_ducked(p.item.ducked);
+                ducks_.release(p.item.duck_token);
                 // Resolve the advance target (consumes an Up-Next override for
                 // the "next" case) and start it now. The outgoing cue keeps
                 // playing its short tail to its natural end, where it stops
@@ -10063,7 +10093,7 @@ void ProjectState::sequencer_loop() {
                 break;
 
             case PendingAction::Kind::Cleanup:
-                restore_ducked(p.item.ducked);
+                ducks_.release(p.item.duck_token);
                 break;
 
             }
@@ -10560,7 +10590,7 @@ std::optional<double> ProjectState::cue_level_offset_db(const std::string& uuid)
             if (it.value("uuid", std::string{}) == uuid) base = item_volume_db(it);
         });
     }
-    return pi->gain_db() - base;
+    return ducks_.own_level(*cue).value_or(pi->gain_db()) - base;
 }
 
 bool ProjectState::set_cue_level_offset_db(const std::string& uuid, double offset_db) {
@@ -10574,7 +10604,8 @@ bool ProjectState::set_cue_level_offset_db(const std::string& uuid, double offse
             if (it.value("uuid", std::string{}) == uuid) base = item_volume_db(it);
         });
     }
-    pi->set_gain_db(static_cast<float>(std::max(-120.0, base + offset_db)));
+    ducks_.set_own_level(*cue, static_cast<float>(std::max(-120.0, base + offset_db)),
+                         audio::PlaybackItem::kDefaultGainRamp);
     return true;
 }
 
@@ -10800,20 +10831,13 @@ void ProjectState::arm_first_item_on_open() {
     if (!first.empty()) set_next_item_override(first, /*manual=*/false);
 }
 
-void ProjectState::restore_ducked(const std::vector<DuckedEntry>& ducked) {
-    for (const auto& dk : ducked) {
-        if (auto* pi = engine_.find_cue(dk.cue_id))
-            pi->set_gain_db(dk.original_gain_db, dk.release);
-    }
-}
-
 void ProjectState::handle_item_ended(const SequencedItem& item) {
     // Ensure the engine explicitly transitions the transport state and 
     // triggers a cue_state broadcast so the client UI updates.
     engine_.stop(item.cue_id);
 
     // Restore ducked gains first so the next item starts with clean levels.
-    restore_ducked(item.ducked);
+    ducks_.release(item.duck_token);
 
     // The Start Next marker already advanced the playlist while this cue was
     // still playing — firing the end behaviour now would trigger the next
