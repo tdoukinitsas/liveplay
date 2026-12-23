@@ -11,7 +11,6 @@ The desktop client uses Electron, Nuxt 4 and Vue 3. It sends commands to the aud
 | Nuxt renderer (`app/`) | Playlist, carts, properties, mixer, settings and meters |
 | Electron main (`electron/main.js`) | Windows, native dialogs, local server lifecycle, filesystem integrations, media import and updates |
 | Preload (`electron/preload.js`) | Explicit IPC bridge exposed to the renderer |
-| Phone-remote tunnel (`electron/tunnel.js`) | Downloads, verifies and runs `cloudflared` next to the local server; checksums pinned in `electron/cloudflared-release.json` by `scripts/update-cloudflared.js` |
 | Audio server | Playback, project authority, buses, output devices and network synchronization |
 
 The desktop app can start/use a bundled local server or connect to a remote server. Local/remote selection and server address are machine settings.
