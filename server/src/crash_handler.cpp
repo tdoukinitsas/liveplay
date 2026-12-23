@@ -185,7 +185,7 @@ std::filesystem::path resolve_crash_log_path() {
 // handed to another parent.
 void take_over_from(pid_t crashed) {
     sigset_t none;
-    ::sigemptyset(&none);
+    sigemptyset(&none);
     ::sigprocmask(SIG_SETMASK, &none, nullptr);
     bool closed = false;
 #  if defined(__linux__) && defined(SYS_close_range)
