@@ -11,6 +11,11 @@ on:
     paths:
       - 'package.json'
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Build and check every installer, but publish nothing'
+        type: boolean
+        default: false
 
 jobs:
   check-version:
@@ -210,6 +215,10 @@ jobs:
         env:
           CI: true
 
+      - name: Use the Intel build of ffmpeg
+        if: matrix.triplet == 'x64-osx'
+        run: bash scripts/use-mac-x64-ffmpeg.sh
+
       - name: Build Nuxt application
         working-directory: client
         run: npm run build
@@ -266,6 +275,24 @@ jobs:
             exit 1
           fi
           bash scripts/verify-mac-server.sh             "${apps[0]}/Contents/Resources/server-bin/liveplay-server" ${{ matrix.server_arch }}
+          tools=("${apps[0]}"/Contents/Resources/app.asar.unpacked/node_modules/@ff*-installer/darwin-*/ff*[a-z])
+          if [ ${#tools[@]} -ne 2 ]; then
+            echo "::error::expected one ffmpeg and one ffprobe in the app, found: ${tools[*]:-none}"
+            exit 1
+          fi
+          for tool in "${tools[@]}"; do
+            archs="$(lipo -archs "$tool")"
+            echo "$tool: $archs"
+            if [ "$archs" != "${{ matrix.server_arch }}" ]; then
+              echo "::error::$tool is '$archs', expected '${{ matrix.server_arch }}'"
+              exit 1
+            fi
+          done
+
+      # Issue #98: file types need our icons, installed where desktops look.
+      - name: Verify Linux packages
+        if: runner.os == 'Linux'
+        run: bash scripts/verify-linux-packages.sh client/dist-electron
 
       - name: Collect installers into /build/
         shell: bash
@@ -338,9 +365,124 @@ jobs:
           echo "Host: $(sw_vers -productVersion) $(uname -m)"
           file "$server"
           "$server" --help
+          for tool in "$mnt"/LivePlay.app/Contents/Resources/app.asar.unpacked/node_modules/@ff*-installer/darwin-*/ff*[a-z]; do
+            "$tool" -version | head -1
+          done
+
+      # What a double-click does. It used to do nothing at all.
+      - name: Open LivePlay Server from the DMG
+        shell: bash
+        run: |
+          set -euo pipefail
+          dmg="$(ls ./dmg/${{ matrix.dmg_glob }})"
+          mnt="$(mktemp -d)"
+          hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "$dmg"
+          trap 'pkill -x liveplay-server || true; sleep 1; hdiutil detach "$mnt" -force || true' EXIT
+          # Installed, not run from the image, as people do.
+          cp -R "$mnt/LivePlay Server.app" "$HOME/Applications/" 2>/dev/null ||
+            { mkdir -p "$HOME/Applications"; cp -R "$mnt/LivePlay Server.app" "$HOME/Applications/"; }
+          open "$HOME/Applications/LivePlay Server.app"
+          for _ in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:4480/api/health; then
+              echo; echo "up"; ls -la "$HOME/Library/Application Support/LivePlay Server" || true
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "::error::LivePlay Server did not answer within 40 s of being opened"
+          ps aux | grep -i [l]iveplay || true
+          exit 1
+
+      # For a person to look at: nothing here can tell whether it looks right.
+      - name: Picture of the DMG window
+        if: ${{ inputs.dry_run }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          dmg="$(ls ./dmg/${{ matrix.dmg_glob }})"
+          hdiutil attach "$dmg"
+          sleep 8
+          screencapture -x dmg-window.png
+          ls /Volumes; hdiutil detach /Volumes/LivePlay* -force || true
+
+      - name: Upload the picture
+        if: ${{ inputs.dry_run }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: dmg-window-${{ matrix.os }}
+          path: dmg-window.png
+          retention-days: 5
+
+  # Install over the previous release the way an update does. 2.6.0 kept the
+  # server's accounts and output maps in the folder an update deletes, and an
+  # update under a running server got half way.
+  verify-windows:
+    needs: [check-version, build]
+    runs-on: windows-latest
+    name: Windows update from 2.6.0
+    steps:
+      - name: Download installer
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-build
+          path: ./new
+
+      - name: Update 2.6.0 in place
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Check($what, $ok) {
+            if (-not $ok) { Write-Host "::error::$what"; exit 1 }
+            Write-Host "ok   $what"
+          }
+          function Install($exe) {
+            $p = Start-Process $exe -ArgumentList '/S' -PassThru; $null = $p.Handle
+            if (-not $p.WaitForExit(180000)) { throw "$exe did not finish" }
+            $p.ExitCode
+          }
+          gh release download v2.6.0 --repo "${{ github.repository }}" --pattern 'LivePlay-Setup-*.exe' --dir old
+          $old = (Get-ChildItem old/*.exe).FullName
+          $new = (Get-ChildItem new/LivePlay-Setup-*.exe).FullName
+          Check 'installs 2.6.0' ((Install $old) -eq 0)
+
+          $dir  = "$env:LOCALAPPDATA\Programs\liveplay"
+          if (-not (Test-Path $dir)) { $dir = (Get-ChildItem "$env:LOCALAPPDATA\Programs" -Directory | Where-Object { Test-Path "$($_.FullName)\LivePlay.exe" }).FullName }
+          $bin  = "$dir\resources\server-bin"
+          $data = "$env:APPDATA\LivePlay Server"
+          Set-Content "$bin\outputs.json" '{"planted":true}'
+          Set-Content "$bin\secret.key"   'planted'
+          New-Item -ItemType Directory -Force "$bin\prefs" | Out-Null
+          Set-Content "$bin\prefs\someone.json" '{}'
+
+          $server = Start-Process "$bin\liveplay-server.exe" -ArgumentList '--port 4480' -PassThru -WindowStyle Hidden
+          Start-Sleep 3
+          Check 'the old server runs' (-not $server.HasExited)
+          Check 'a silent update leaves a running server alone' ((Install $new) -eq 2)
+          Check 'and it is still running' (-not $server.HasExited)
+          Stop-Process -Id $server.Id -Force; $server.WaitForExit()
+
+          Check 'updates once it has stopped' ((Install $new) -eq 0)
+          $want = '${{ needs.check-version.outputs.version }}'.TrimStart('v')
+          $have = (Get-Item "$dir\LivePlay.exe").VersionInfo.ProductVersion
+          Check "LivePlay.exe is $have, want $want" ($have.StartsWith($want))
+          foreach ($f in 'outputs.json', 'secret.key', 'prefs\someone.json') {
+            Check "kept $f" (Test-Path "$data\$f")
+          }
+          Remove-Item $data -Recurse -Force
+          $server = Start-Process "$bin\liveplay-server.exe" -ArgumentList '--port 4480' -PassThru -WindowStyle Hidden
+          $ok = $false
+          foreach ($i in 1..30) { try { $h = Invoke-RestMethod http://127.0.0.1:4480/api/health; $ok = $true; break } catch { Start-Sleep 1 } }
+          Check 'the new server answers' $ok
+          $h | ConvertTo-Json
+          Stop-Process -Id $server.Id -Force
 
   release:
-    needs: [check-version, build, verify-macos]
+    needs: [check-version, build, verify-macos, verify-windows]
+    # inputs is empty on a push, so a version bump on main always publishes.
+    if: ${{ !inputs.dry_run }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
