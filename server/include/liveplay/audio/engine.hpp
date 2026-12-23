@@ -40,6 +40,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstddef>
 #include <filesystem>
 #include <memory>
@@ -741,8 +742,24 @@ private:
         // more ring queries.
         ma_uint32                   ring_capacity_frames = 0;
         std::vector<Sample>         scratch;          // interleaved staging buffer
-        std::atomic<bool>           started{false};
         AudioEngine*                engine = nullptr; // back-pointer for callback
+        // The name it was asked for; empty is the system default. How to find
+        // it again if it goes away.
+        std::string                 requested_name;
+
+        // ---- Still there? (see watch_devices()) --------------------------
+        // Bumped by every device callback. A device that has stopped calling
+        // has gone: unplugged, reformatted, or not back from sleep.
+        std::atomic<std::uint32_t>  callbacks{0};
+        std::atomic<bool>           lost{false};      // written under mutex_
+        std::uint32_t               callbacks_seen = 0;   // guarded by mutex_
+        int                         quiet_ticks    = 0;   // guarded by mutex_
+        // miniaudio's silent device, which is what "the system default" opens
+        // when there is no sound card or the audio service isn't up. It keeps
+        // the show's time, but a real output has to be looked for.
+        bool                        stand_in    = false;  // set before it is shared
+        int                         look_ticks  = 0;      // guarded by mutex_
+        int                         look_every  = 0;      // guarded by mutex_
 
         // ---- Clock-drift compensation (see drift_resampler.hpp) ----------
         // Unused on the clock device, which is copied through untouched. Both
@@ -750,6 +767,9 @@ private:
         // on the control thread, because the render thread must not allocate.
         DriftController             drift_ctl;
         DriftResampler              drift_rs;
+        // Asks the render thread to start both afresh. It owns them, and may
+        // be inside process() when the clock changes hands.
+        std::atomic<bool>           drift_reset{false};
         std::vector<Sample>         resample_out;     // interleaved, max_output()-sized
         // Written by the render thread, read by stats() on the control thread.
         // Diagnostics, so relaxed: a torn read costs nothing.
@@ -758,6 +778,8 @@ private:
         // each block so stats() can read it without racing the render thread.
         // Negative until the first block seeds it.
         std::atomic<double>         drift_fill_frames{-1.0};
+
+        ~Device();
     };
 
     EngineConfig                                 cfg_;
@@ -774,12 +796,17 @@ private:
     mutable std::mutex                           mutex_;          // guards registries + topology rebuild
     std::unordered_map<std::string, std::shared_ptr<PlaybackItem>>  items_;
     std::unordered_map<std::string, std::shared_ptr<MixerChannel>>  mixers_;
-    std::vector<std::unique_ptr<Device>>         devices_;
+    // Shared with the render thread, which keeps each one for the length of a
+    // block: a device closed meanwhile must not go from under it.
+    std::vector<std::shared_ptr<Device>>         devices_;
+    // Held for the whole of an open or a reopen, so two threads can't open the
+    // same card twice. Taken before mutex_, never while holding it.
+    std::mutex                                   device_open_mutex_;
 
     // The house clock (decision D15). Production is gated on this device's
     // ring, and every other device is resampled to follow it. Guarded by
     // mutex_; only recompute_clock_device_locked() writes it, and only from
-    // the control thread. Null when no device is open.
+    // a control thread. Never a lost device. Null when there is none to follow.
     Device*                                      clock_device_ = nullptr;
 
     // Pending route description — the source-of-truth that topology rebuilds from.
@@ -863,6 +890,9 @@ private:
     // Render thread plumbing.
     std::atomic<bool>                running_{false};
     std::thread                      render_thread_;
+    std::thread                      watch_thread_;
+    std::mutex                       watch_mutex_;
+    std::condition_variable          watch_cv_;
 
     // Device-callback-driven render trigger. Each device callback bumps
     // consumption_counter_ + notifies after consuming samples, waking the
@@ -926,7 +956,7 @@ private:
     bool                                                render_mixers_valid_{false};
     std::vector<float>                                  render_gains_;
     std::vector<Sample*>                                render_ptrs_;
-    std::vector<Device*>                                render_devices_;
+    std::vector<std::shared_ptr<Device>>                render_devices_;
 
     // Scratch buffers reused by the render thread (allocated once at start()).
     std::vector<std::vector<Sample>> mixer_accumulators_;  // [mixer_index * kMixerLanes + lane][frame]
@@ -950,6 +980,15 @@ private:
     void render_one_block(const Topology& topo);
 
     Device* find_device_locked(const DeviceId& id) const;
+    // Open and start the hardware for `name` (empty = system default). Null if
+    // it isn't there or won't open; `quiet` leaves that out of the log.
+    std::shared_ptr<Device> make_device(const std::string& name, bool quiet,
+                                        bool allow_stand_in = true);
+    // Notice outputs that have gone, let the rest carry on without them, and
+    // bring them back under the same DeviceId when they return.
+    void    watch_devices();
+    void    check_devices();
+    void    wake_render_thread();
     // Pick the house clock and reset the drift state of any device whose role
     // changed. Control thread, mutex_ held.
     void    recompute_clock_device_locked();

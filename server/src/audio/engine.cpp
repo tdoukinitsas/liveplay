@@ -35,6 +35,15 @@ inline float db_to_lin(float db) noexcept {
     return std::pow(10.0f, db * 0.05f);
 }
 
+// How often the outputs are checked, how long one may stay quiet before it
+// counts as gone (2 s), and how often a missing one is looked for (3 s).
+constexpr std::chrono::milliseconds kWatchTick{500};
+constexpr int kLostAfterTicks = 4;
+constexpr int kRetryTicks     = 6;
+// Without any sound card, looking for one starts at the same rate and slows
+// down to once a minute: some systems print a complaint every time.
+constexpr int kMostLookTicks  = 120;
+
 std::string gen_uuid_like() {
     static std::atomic<std::uint64_t> counter{0};
     thread_local std::mt19937_64 rng{
@@ -89,17 +98,16 @@ AudioEngine::AudioEngine(EngineConfig cfg) : cfg_(cfg) {
 
 AudioEngine::~AudioEngine() {
     stop();
+    render_devices_.clear();
     std::lock_guard lock{mutex_};
-    for (auto& dev : devices_) {
-        if (dev->ma_dev) {
-            ma_device_uninit(dev->ma_dev.get());
-        }
-        if (dev->ring) {
-            ma_pcm_rb_uninit(dev->ring.get());
-        }
-    }
     devices_.clear();
     clock_device_ = nullptr;
+}
+
+AudioEngine::Device::~Device() {
+    // The hardware first: its callback reads the ring.
+    if (ma_dev) close_playback_device(ma_dev.get());
+    if (ring)   ma_pcm_rb_uninit(ring.get());
 }
 
 bool AudioEngine::start() {
@@ -134,14 +142,26 @@ bool AudioEngine::start() {
     // Bring up the default routing so a freshly-loaded cue can be heard
     // without any explicit routing API calls from the client.
     ensure_default_routing();
+    watch_thread_ = std::thread([this] { watch_devices(); });
     return true;
+}
+
+void AudioEngine::wake_render_thread() {
+    consumption_counter_.fetch_add(1, std::memory_order_release);
+    consumption_counter_.notify_all();
 }
 
 void AudioEngine::stop() {
     if (!running_.exchange(false)) return;
+    {
+        // Through the lock, so the watcher can't check running_ and then start
+        // waiting between the store above and this notify.
+        std::lock_guard lk{watch_mutex_};
+    }
+    watch_cv_.notify_all();
+    if (watch_thread_.joinable()) watch_thread_.join();
     // Kick the render thread out of any consumption_counter_.wait().
-    consumption_counter_.fetch_add(1, std::memory_order_release);
-    consumption_counter_.notify_all();
+    wake_render_thread();
     if (render_thread_.joinable()) render_thread_.join();
     Logger::info("AudioEngine: stopped.");
 }
@@ -398,6 +418,8 @@ void AudioEngine::ma_data_callback(ma_device* dev,
         return;
     }
 
+    device->callbacks.fetch_add(1, std::memory_order_relaxed);
+
     Sample* dst = static_cast<Sample*>(out);
     std::uint32_t remaining = frames;
     bool consumed_any = false;
@@ -452,21 +474,57 @@ DeviceId AudioEngine::open_device_by_name(const std::string& name_substring) {
     //
     // Sharing is safe because routing never closes a device; only the explicit
     // DELETE /api/devices endpoint does.
-    {
-        const std::string want = name_substring.empty() ? "Default Output" : name_substring;
+    std::lock_guard opening{device_open_mutex_};
+    const auto already_open = [this](const std::string& name) -> DeviceId {
         std::lock_guard lock{mutex_};
         for (const auto& d : devices_) {
-            if (d->display_name == want) return d->id;
+            if (d->display_name != name && d->requested_name != name) continue;
+            // Asked for again after it went: try now rather than at the next
+            // retry. It keeps its id either way.
+            if (d->lost.load(std::memory_order_relaxed)) d->quiet_ticks = kLostAfterTicks - 1;
+            return d->id;
         }
+        return {};
+    };
+    if (auto id = already_open(name_substring.empty() ? "Default Output" : name_substring);
+        !id.empty()) {
+        return id;
     }
 
-    auto dev = std::make_unique<Device>();
-    dev->id           = DeviceId{gen_uuid_like()};
-    dev->sample_rate  = cfg_.mix_sample_rate;
-    dev->display_name = name_substring.empty() ? "Default Output" : name_substring;
-    dev->ma_dev       = std::make_unique<ma_device>();
-    dev->ring         = std::make_unique<ma_pcm_rb>();
-    dev->engine       = this;                       // for callback → consumption_counter_
+    auto dev = make_device(name_substring, /*quiet=*/false);
+    if (!dev) return {};
+    // Windows renumbers a card that moves to another socket, so two names can
+    // turn out to mean the same hardware.
+    if (auto id = already_open(dev->display_name); !id.empty()) return id;
+
+    const DeviceId id{gen_uuid_like()};
+    dev->id = id;
+    {
+        std::lock_guard lock{mutex_};
+        devices_.push_back(dev);
+        // First device in becomes the clock by the fallback rule; a later one
+        // takes over only if masters 0/1 point at it.
+        recompute_clock_device_locked();
+    }
+    // Wake render thread: when we boot with no devices it idles on a coarse
+    // timer; opening the first device should kick it into the live path
+    // immediately so the first audio block lands before the device starves.
+    wake_render_thread();
+
+    Logger::success("Opened audio device '{}' ({} ch @ {} Hz) → DeviceId {}",
+                    dev->display_name, dev->channels, cfg_.mix_sample_rate, id.value);
+    return id;
+}
+
+std::shared_ptr<AudioEngine::Device>
+AudioEngine::make_device(const std::string& name_substring, bool quiet,
+                         bool allow_stand_in) {
+    auto dev = std::make_shared<Device>();
+    dev->sample_rate    = cfg_.mix_sample_rate;
+    dev->requested_name = name_substring;
+    dev->display_name   = name_substring.empty() ? "Default Output" : name_substring;
+    auto hardware       = std::make_unique<ma_device>();
+    dev->engine         = this;                     // for callback → consumption_counter_
 
     ma_device_config cfg = ma_device_config_init(ma_device_type_playback);
     cfg.playback.format    = ma_format_f32;
@@ -518,16 +576,31 @@ DeviceId AudioEngine::open_device_by_name(const std::string& name_substring) {
             // A NAMED device that is not here is not the default device. This
             // used to fall back to it, so a stale name routed a bus into the
             // house. Callers treat an empty id as "could not open" (silence).
-            Logger::warn("Device matching '{}' not found; not opening anything "
-                         "(an unnamed request is what opens the default device).",
-                         name_substring);
+            if (!quiet) {
+                Logger::warn("Device matching '{}' not found; not opening anything "
+                             "(an unnamed request is what opens the default device).",
+                             name_substring);
+            }
             return {};
         }
     }
 
-    if (init_playback_device(nullptr, cfg, dev->ma_dev.get()) != MA_SUCCESS) {
-        Logger::error("ma_device_init failed for '{}'", dev->display_name);
+    if (init_playback_device(nullptr, cfg, hardware.get()) != MA_SUCCESS) {
+        if (!quiet) Logger::error("ma_device_init failed for '{}'", dev->display_name);
         return {};
+    }
+    dev->ma_dev   = std::move(hardware);   // ~Device closes it from here on
+    dev->stand_in = dev->ma_dev->pContext->backend == ma_backend_null;
+    if (dev->stand_in) {
+        if (!allow_stand_in) return {};
+        dev->look_every = kRetryTicks;
+        if (name_substring.empty()) {
+            Logger::warn("No audio output on this machine. The show runs without sound "
+                         "until there is one.");
+        } else {
+            Logger::warn("Audio device '{}' can't be opened now; another program may have "
+                         "it to itself. It is silent until it can be.", dev->display_name);
+        }
     }
     const ChannelCount output_channels = dev->ma_dev->playback.channels;
     dev->channels = output_channels;
@@ -558,17 +631,16 @@ DeviceId AudioEngine::open_device_by_name(const std::string& name_substring) {
                      dev->display_name, period, ring_frames,
                      (static_cast<double>(ring_frames) / cfg_.mix_sample_rate) * 1000.0);
     }
+    auto ring = std::make_unique<ma_pcm_rb>();
     if (ma_pcm_rb_init(ma_format_f32, output_channels, ring_frames,
-                       nullptr, nullptr, dev->ring.get()) != MA_SUCCESS) {
+                       nullptr, nullptr, ring.get()) != MA_SUCCESS) {
         Logger::error("Failed to allocate ring buffer for device '{}'", dev->display_name);
-        ma_device_uninit(dev->ma_dev.get());
         return {};
     }
+    dev->ring = std::move(ring);
 
     if (ma_device_start(dev->ma_dev.get()) != MA_SUCCESS) {
-        Logger::error("ma_device_start failed for '{}'", dev->display_name);
-        ma_device_uninit(dev->ma_dev.get());
-        ma_pcm_rb_uninit(dev->ring.get());
+        if (!quiet) Logger::error("ma_device_start failed for '{}'", dev->display_name);
         return {};
     }
 
@@ -587,36 +659,135 @@ DeviceId AudioEngine::open_device_by_name(const std::string& name_substring) {
     dev->resample_out.assign(
         DriftResampler::max_output(cfg_.render_block) * output_channels, 0.0f);
 
-    dev->started.store(true);
+    return dev;
+}
 
-    DeviceId id = dev->id;
+// An output that goes away used to stay away. A USB interface knocked out of
+// its socket, a format change, or a laptop waking up kills the stream; only
+// the system default device is ever moved to a new one by the driver layer.
+// Nothing noticed, and if it was the house, which is what production is timed
+// by, every other output fell silent with it and the cues stood still until
+// the server was restarted.
+//
+// The test is whether the device still calls for audio. Its reported state is
+// no proof: PulseAudio's says "started" long after the card has gone. Ticks are
+// counted rather than time measured, so a machine that has been asleep does
+// not wake up to find that everything has "timed out".
+void AudioEngine::watch_devices() {
+    std::unique_lock lk{watch_mutex_};
+    while (running_.load(std::memory_order_acquire)) {
+        watch_cv_.wait_for(lk, kWatchTick,
+                           [this] { return !running_.load(std::memory_order_acquire); });
+        if (!running_.load(std::memory_order_acquire)) return;
+        lk.unlock();
+        try {
+            check_devices();
+        } catch (const std::exception& e) {
+            Logger::error("Checking the audio outputs failed: {}", e.what());
+        }
+        lk.lock();
+    }
+}
+
+void AudioEngine::check_devices() {
+    std::vector<std::shared_ptr<Device>> to_reopen;
+    bool changed = false;
     {
         std::lock_guard lock{mutex_};
-        devices_.emplace_back(std::move(dev));
-        // First device in becomes the clock by the fallback rule; a later one
-        // takes over only if masters 0/1 point at it.
-        recompute_clock_device_locked();
+        for (const auto& d : devices_) {
+            const auto calls = d->callbacks.load(std::memory_order_relaxed);
+            if (calls != d->callbacks_seen) {
+                d->callbacks_seen = calls;
+                d->quiet_ticks    = 0;
+                if (d->lost.exchange(false)) {
+                    d->drift_reset.store(true, std::memory_order_release);
+                    changed = true;
+                    Logger::success("Audio device '{}' is back.", d->display_name);
+                }
+                if (d->stand_in && ++d->look_ticks >= d->look_every) {
+                    d->look_ticks = 0;
+                    d->look_every = std::min(d->look_every * 2, kMostLookTicks);
+                    to_reopen.push_back(d);
+                }
+                continue;
+            }
+            ++d->quiet_ticks;
+            // A device that has never called yet may still be waking up; a
+            // Bluetooth one takes a few seconds. One whose driver says it has
+            // stopped, which Windows' do, needs no waiting for.
+            const bool stopped = d->ma_dev &&
+                ma_device_get_state(d->ma_dev.get()) == ma_device_state_stopped;
+            const int limit = stopped    ? 1
+                            : calls == 0 ? kLostAfterTicks * 3 : kLostAfterTicks;
+            if (!d->lost.load(std::memory_order_relaxed)) {
+                if (d->quiet_ticks < limit) continue;
+                d->lost.store(true, std::memory_order_release);
+                d->quiet_ticks = kLostAfterTicks;
+                changed = true;
+                Logger::warn("Audio device '{}' has stopped responding. Carrying on "
+                             "without it, and reconnecting when it returns.",
+                             d->display_name);
+            }
+            if (d->quiet_ticks >= kLostAfterTicks &&
+                (d->quiet_ticks - kLostAfterTicks) % kRetryTicks == 0) {
+                to_reopen.push_back(d);
+            }
+        }
+        if (changed) recompute_clock_device_locked();
     }
-    // Wake render thread: when we boot with no devices it idles on a coarse
-    // timer; opening the first device should kick it into the live path
-    // immediately so the first audio block lands before the device starves.
-    consumption_counter_.fetch_add(1, std::memory_order_release);
-    consumption_counter_.notify_all();
+    // The render thread may be waiting for a call from the device that went.
+    if (changed) wake_render_thread();
 
-    Logger::success("Opened audio device '{}' ({} ch @ {} Hz) → DeviceId {}",
-                    devices_.back()->display_name, output_channels,
-                    cfg_.mix_sample_rate, id.value);
-    return id;
+    for (auto& old : to_reopen) {
+        std::lock_guard opening{device_open_mutex_};
+        // Taken out under the lock because stats() reads it, closed outside
+        // because that waits for the driver.
+        const auto close_old = [&] {
+            std::unique_ptr<ma_device> hardware;
+            {
+                std::lock_guard lock{mutex_};
+                hardware = std::move(old->ma_dev);
+            }
+            if (hardware) close_playback_device(hardware.get());
+        };
+        // A dead stream goes first: some drivers won't open a card twice. The
+        // silent stand-in stays until there is something to put in its place.
+        if (!old->stand_in) close_old();
+
+        auto fresh = make_device(old->requested_name, /*quiet=*/true,
+                                 /*allow_stand_in=*/!old->stand_in);
+        if (!fresh) continue;
+        fresh->id = old->id;
+        {
+            std::lock_guard lock{mutex_};
+            const auto it = std::find(devices_.begin(), devices_.end(), old);
+            if (it == devices_.end()) continue;   // closed meanwhile
+            if (clock_device_ == old.get()) clock_device_ = nullptr;
+            *it = fresh;
+            recompute_clock_device_locked();
+        }
+        wake_render_thread();
+        close_old();
+        if (!fresh->stand_in) {
+            Logger::success("Audio device '{}' is back ({} ch).", fresh->display_name,
+                            fresh->channels);
+        }
+    }
 }
 
 void AudioEngine::close_device(const DeviceId& id) {
+    // Closed after the lock is released, because that waits for the driver, and
+    // taken off the device, because the render thread may be the last to let go
+    // of it and mustn't be the one to wait.
+    std::unique_ptr<ma_device> hardware;
+    std::shared_ptr<Device>    closing;
     {
         std::lock_guard lock{mutex_};
         auto it = std::find_if(devices_.begin(), devices_.end(),
-                               [&](const std::unique_ptr<Device>& d){ return d->id == id; });
+                               [&](const std::shared_ptr<Device>& d){ return d->id == id; });
         if (it == devices_.end()) return;
-        if ((*it)->ma_dev) ma_device_uninit((*it)->ma_dev.get());
-        if ((*it)->ring)   ma_pcm_rb_uninit((*it)->ring.get());
+        closing  = *it;
+        hardware = std::move(closing->ma_dev);
         Logger::info("Closed audio device '{}'", (*it)->display_name);
         // Cleared BEFORE the erase, so the pointer is never briefly dangling;
         // the rebuild below re-derives it from what is left.
@@ -631,8 +802,8 @@ void AudioEngine::close_device(const DeviceId& id) {
     }
     // Wake the render thread so it re-evaluates state (in particular, if this
     // was the last device it should drop into the idle-timer path).
-    consumption_counter_.fetch_add(1, std::memory_order_release);
-    consumption_counter_.notify_all();
+    wake_render_thread();
+    if (hardware) close_playback_device(hardware.get());
 }
 
 AudioEngine::Device* AudioEngine::find_device_locked(const DeviceId& id) const {
@@ -648,6 +819,9 @@ AudioEngine::Device* AudioEngine::find_device_locked(const DeviceId& id) const {
 // to on the main outputs: an error there is heard, an error anywhere else is
 // corrected. So the clock is the device carrying masters 0/1, master 0 first.
 //
+// A device that has gone (see watch_devices) is never the clock, whatever is
+// routed to it: nothing would ever be produced for the ones still there.
+//
 // The fallback matters as much as the rule. Before any routing exists — at
 // boot, or while a project loads — masters 0/1 point nowhere, and the first
 // device opened is as good a reference as any. It is also what the engine did
@@ -658,9 +832,12 @@ void AudioEngine::recompute_clock_device_locked() {
     for (MasterChannelIndex m = 0; m < 2 && m < pending_.master_destinations.size(); ++m) {
         const auto& dest = pending_.master_destinations[m];
         if (!dest) continue;
-        if (auto* d = find_device_locked(dest->device)) { chosen = d; break; }
+        auto* d = find_device_locked(dest->device);
+        if (d && !d->lost.load(std::memory_order_relaxed)) { chosen = d; break; }
     }
-    if (!chosen && !devices_.empty()) chosen = devices_.front().get();
+    for (auto it = devices_.begin(); !chosen && it != devices_.end(); ++it) {
+        if (!(*it)->lost.load(std::memory_order_relaxed)) chosen = it->get();
+    }
     if (chosen == clock_device_) return;
 
     clock_device_ = chosen;
@@ -668,12 +845,12 @@ void AudioEngine::recompute_clock_device_locked() {
     // Every device's role may have just changed, and stale drift state is
     // worse than none: a controller that has wound its integrator to correct
     // for the old clock would spend a minute unwinding it against the new one,
-    // and the demoted clock has never run its resampler at all. Both are
-    // cheap to reset and neither allocates — configure() already sized the
-    // buffers, and reset() only assigns within that capacity.
+    // and the demoted clock has never run its resampler at all. The render
+    // thread does the resetting, since it may be using them now. It costs it
+    // nothing: configure() already sized the buffers, and reset() only assigns
+    // within that capacity.
     for (auto& d : devices_) {
-        d->drift_ctl.reset();
-        d->drift_rs.reset();
+        d->drift_reset.store(true, std::memory_order_release);
         d->drift_ppm.store(0.0, std::memory_order_relaxed);
         d->drift_fill_frames.store(-1.0, std::memory_order_relaxed);
     }
@@ -698,12 +875,15 @@ CueId AudioEngine::load_cue(const std::filesystem::path& file_path,
     auto item = std::make_shared<PlaybackItem>(std::move(desc));
     if (!item->load()) return {};
 
+    std::shared_ptr<PlaybackItem> replaced;   // let go after the lock, see unload_cue
     {
         std::lock_guard lock{mutex_};
         item->set_meter_ballistics(meter_ballistics_);
         item->set_true_peak_metering(meter_true_peak_);
         item->set_loudness_metering(meter_loudness_);
-        items_[item->id().value] = item;
+        auto& slot = items_[item->id().value];
+        replaced = std::move(slot);
+        slot     = item;
         pending_.item_sources[item->id().value]
             .by_source_channel
             .resize(item->source_channel_count());
@@ -729,11 +909,14 @@ CueId AudioEngine::load_cue_no_route(const std::filesystem::path& file_path,
     // ensure_default_routing() — both walk every loaded cue and turn a bulk
     // load into O(N²) work. The caller is responsible for invoking
     // ensure_default_routing() once after the batch finishes.
+    std::shared_ptr<PlaybackItem> replaced;   // let go after the lock, see unload_cue
     std::lock_guard lock{mutex_};
     item->set_meter_ballistics(meter_ballistics_);
     item->set_true_peak_metering(meter_true_peak_);
     item->set_loudness_metering(meter_loudness_);
-    items_[item->id().value] = item;
+    auto& slot = items_[item->id().value];
+    replaced = std::move(slot);
+    slot     = item;
     pending_.item_sources[item->id().value]
         .by_source_channel
         .resize(item->source_channel_count());
@@ -745,13 +928,20 @@ CueId AudioEngine::new_cue_id() const {
 }
 
 void AudioEngine::unload_cue(const CueId& id) {
-    std::lock_guard lock{mutex_};
-    auto it = items_.find(id.value);
-    if (it == items_.end()) return;
-    it->second->unload();
-    items_.erase(it);
-    pending_.item_sources.erase(id.value);
-    rebuild_topology_locked();
+    std::shared_ptr<PlaybackItem> gone;
+    {
+        std::lock_guard lock{mutex_};
+        auto it = items_.find(id.value);
+        if (it == items_.end()) return;
+        gone = std::move(it->second);
+        items_.erase(it);
+        pending_.item_sources.erase(id.value);
+        rebuild_topology_locked();
+    }
+    // Outside the lock, which the render thread takes for every block: this
+    // seeks the file and waits for the loop-crossfade job, and every other cue
+    // on air would drop out for as long as it took.
+    gone->unload();
 }
 
 PlaybackItem* AudioEngine::find_cue(const CueId& id) const {
@@ -767,7 +957,7 @@ std::shared_ptr<PlaybackItem> AudioEngine::find_cue_shared(const CueId& id) cons
 }
 
 void AudioEngine::play(const CueId& id) {
-    if (auto* item = find_cue(id)) {
+    if (auto item = find_cue_shared(id)) {
         Logger::info("play() cue='{}'", id.value);
         item->play();
     } else {
@@ -776,14 +966,14 @@ void AudioEngine::play(const CueId& id) {
 }
 
 void AudioEngine::stop(const CueId& id) {
-    if (auto* item = find_cue(id)) {
+    if (auto item = find_cue_shared(id)) {
         Logger::info("stop() cue='{}'", id.value);
         item->stop();
     }
 }
 
 void AudioEngine::stop(const CueId& id, std::chrono::milliseconds fade) {
-    if (auto* item = find_cue(id)) {
+    if (auto item = find_cue_shared(id)) {
         Logger::info("stop() cue='{}' fade={}ms", id.value, fade.count());
         item->stop(fade);
     }
@@ -791,8 +981,15 @@ void AudioEngine::stop(const CueId& id, std::chrono::milliseconds fade) {
 
 void AudioEngine::stop_all(std::chrono::milliseconds fade, bool force_fade,
                            const CueId& except) {
-    std::lock_guard lock{mutex_};
-    for (auto& [id, item] : items_) {
+    // Stopped outside the lock for the same reason as in unload_cue: a hard
+    // stop seeks the file, and a cue exempt from this one is still on air.
+    std::vector<std::shared_ptr<PlaybackItem>> items;
+    {
+        std::lock_guard lock{mutex_};
+        items.reserve(items_.size());
+        for (auto& [id, item] : items_) items.push_back(item);
+    }
+    for (auto& item : items) {
         if (!except.empty() && item->id() == except) continue;
         // Global fade wins: `fade` for EVERY item, ignoring its own manual-stop
         // fade (fade == 0 -> hard stop for all). Otherwise each item's own
@@ -1494,7 +1691,6 @@ EngineStats AudioEngine::stats(bool reset_peaks) {
         s.devices = devices_.size();
 
         Device* clk = clock_device_;
-        if (!clk && !devices_.empty()) clk = devices_.front().get();
 
         s.device_stats.reserve(devices_.size());
         for (const auto& d : devices_) {
@@ -1626,7 +1822,14 @@ void AudioEngine::render_loop() {
         std::chrono::nanoseconds{static_cast<long long>(cfg_.render_block) * 1'000'000'000LL /
                                  static_cast<long long>(cfg_.mix_sample_rate)};
 
-    while (running_.load(std::memory_order_acquire)) {
+    for (;;) {
+        // Read before anything it guards: a wake-up sent after this makes the
+        // wait below return at once, whether it was for ring space, for a
+        // device that went, or to stop. With the read left until just before
+        // the wait, a stop could slip in between and never be seen, once there
+        // was no device left to send another.
+        const std::uint32_t before = consumption_counter_.load(std::memory_order_acquire);
+        if (!running_.load(std::memory_order_acquire)) break;
         try {
             auto snap = snapshot_topology();
             if (!snap) {
@@ -1644,7 +1847,7 @@ void AudioEngine::render_loop() {
             bool has_ring     = false;
             {
                 auto lock = lock_timed();
-                has_devices = !devices_.empty();
+                has_devices = clock_device_ != nullptr;
                 if (has_devices) {
                     // Gate production on the CLOCK device alone (D15). It is
                     // the one device whose rate is right by definition; every
@@ -1653,7 +1856,7 @@ void AudioEngine::render_loop() {
                     // produce or to wait. Gating on the slowest consumer
                     // instead — which this used to do — hands the tempo to
                     // whichever crystal happens to be slowest today.
-                    Device* clk = clock_device_ ? clock_device_ : devices_.front().get();
+                    Device* clk = clock_device_;
                     if (clk->ring) {
                         has_ring = true;
                         if (ma_pcm_rb_available_write(clk->ring.get()) < cfg_.render_block) {
@@ -1665,19 +1868,15 @@ void AudioEngine::render_loop() {
             }
 
             if (!has_devices) {
-                // Idle (no output). Coarse timer; consumption_counter_ will
-                // never fire without a device callback to bump it.
+                // Idle (no output, or none still there). Coarse timer;
+                // consumption_counter_ will never fire without a device
+                // callback to bump it.
                 std::this_thread::sleep_for(block_duration);
                 continue;
             }
 
             if (!can_render) {
-                // Block until a device callback notifies us. Use an atomic
-                // counter to avoid lost wakeups: we capture the current value
-                // before checking-then-waiting on it.
-                const std::uint32_t before = consumption_counter_.load(std::memory_order_acquire);
-                // Re-check under the lock just before waiting (defence against a
-                // device closing between the earlier check and now).
+                // Block until a device callback notifies us.
                 consumption_counter_.wait(before, std::memory_order_acquire);
                 continue;
             }
@@ -1719,7 +1918,6 @@ void AudioEngine::render_loop() {
                     {
                         std::lock_guard lock{mutex_};
                         Device* clk = clock_device_;
-                        if (!clk && !devices_.empty()) clk = devices_.front().get();
                         if (clk && clk->ring)
                             queued = ma_pcm_rb_available_read(clk->ring.get());
                     }
@@ -2125,12 +2323,12 @@ void AudioEngine::render_one_block(const Topology& topo) {
     Device* clock = nullptr;
     {
         auto lock = lock_timed();
-        for (auto& d : devices_) render_devices_.push_back(d.get());
+        for (auto& d : devices_) render_devices_.push_back(d);
         clock = clock_device_;
-        if (!clock && !devices_.empty()) clock = devices_.front().get();
     }
-    for (auto* dev : render_devices_) {
-        if (!dev->ring) continue;
+    for (const auto& held : render_devices_) {
+        Device* const dev = held.get();
+        if (!dev->ring || dev->lost.load(std::memory_order_acquire)) continue;
         if (dev->scratch.size() < block * dev->channels) {
             dev->scratch.assign(block * dev->channels, 0.0f);
         } else {
@@ -2169,6 +2367,10 @@ void AudioEngine::render_one_block(const Topology& topo) {
         ma_uint32     remaining = static_cast<ma_uint32>(block);
         const Sample* src       = dev->scratch.data();
         if (dev != clock && dev->ring_capacity_frames > 0 && dev->channels > 0) {
+            if (dev->drift_reset.exchange(false, std::memory_order_acq_rel)) {
+                dev->drift_ctl.reset();
+                dev->drift_rs.reset();
+            }
             const double ratio = dev->drift_ctl.update(
                 ma_pcm_rb_available_read(dev->ring.get()), dev->ring_capacity_frames);
             dev->drift_ppm.store(dev->drift_ctl.ppm(), std::memory_order_relaxed);
@@ -2205,6 +2407,7 @@ void AudioEngine::render_one_block(const Topology& topo) {
             remaining -= frames_to_write;
         }
     }
+    render_devices_.clear();   // keeps its capacity
 }
 
 } // namespace liveplay::audio
