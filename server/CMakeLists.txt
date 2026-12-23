@@ -139,6 +139,8 @@ if(WIN32)
     # RC_FLAGS include directory to assets/ so the compiler finds app.ico.
     set(LIVEPLAY_RC "${CMAKE_CURRENT_SOURCE_DIR}/assets/server.rc")
     set(CMAKE_RC_FLAGS "/I\"${CMAKE_CURRENT_SOURCE_DIR}/assets\"")
+    # Merged into the one the linker writes: narrow strings are UTF-8.
+    list(APPEND LIVEPLAY_RC "${CMAKE_CURRENT_SOURCE_DIR}/assets/liveplay-server.manifest")
 else()
     set(LIVEPLAY_RC "")
 endif()
@@ -313,6 +315,20 @@ if(LIVEPLAY_BUILD_TESTS)
         PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include
     )
     add_test(NAME media_names COMMAND liveplay-media-names-tests)
+
+    # An update must not delete the accounts and output maps an install keeps.
+    add_executable(liveplay-data-dir-tests tests/data_dir_test.cpp)
+    target_include_directories(liveplay-data-dir-tests
+        PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include
+    )
+    add_test(NAME data_dir COMMAND liveplay-data-dir-tests)
+
+    # Overlapping and interrupted ducks must all give the levels back.
+    add_executable(liveplay-duck-ledger-tests tests/duck_ledger_test.cpp)
+    target_include_directories(liveplay-duck-ledger-tests
+        PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include
+    )
+    add_test(NAME duck_ledger COMMAND liveplay-duck-ledger-tests)
 
     # Playlist tabs and cart pages: running order, addressing, clean-up (#74).
     add_executable(liveplay-show-tabs-tests tests/show_tabs_test.cpp)
