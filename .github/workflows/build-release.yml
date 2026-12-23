@@ -382,6 +382,10 @@ jobs:
           mkdir -p "$HOME/Applications"
           cp -R "$mnt/LivePlay Server.app" "$HOME/Applications/"
           open "$HOME/Applications/LivePlay Server.app"
+          # An output that also has inputs makes macOS ask about the microphone,
+          # once, and the server waits for the answer. The Intel machine has one.
+          sleep 5
+          osascript -e 'tell application "System Events" to tell process "UserNotificationCenter" to click (first button of window 1 whose name starts with "Don")' || true
           for _ in $(seq 1 40); do
             if curl -fsS http://127.0.0.1:4480/api/health; then
               echo; echo "up"; ls -la "$HOME/Library/Application Support/LivePlay Server" || true
@@ -400,7 +404,9 @@ jobs:
         shell: bash
         run: |
           dmg="$(ls ./dmg/${{ matrix.dmg_glob }})"
+          pkill -x Terminal || true; sleep 1
           hdiutil attach "$dmg"
+          open /Volumes/LivePlay*
           sleep 8
           screencapture -x dmg-window.png
           ls /Volumes; hdiutil detach /Volumes/LivePlay* -force || true
@@ -468,6 +474,13 @@ jobs:
           $want = '${{ needs.check-version.outputs.version }}'.TrimStart('v')
           $have = (Get-Item "$dir\LivePlay.exe").VersionInfo.ProductVersion
           Check "LivePlay.exe is $have, want $want" ($have.StartsWith($want))
+          # Up to 2.6.0 these pointed at PNG files, which Windows shows as a blank page.
+          Add-Type -Namespace Win -Name Icon -MemberDefinition '[DllImport("shell32.dll", CharSet=CharSet.Unicode)] public static extern uint ExtractIconEx(string file, int index, IntPtr[] large, IntPtr[] small, uint count);'
+          foreach ($e in '.liveplay', '.lpa') {
+            $type = (Get-ItemProperty "Registry::HKEY_CLASSES_ROOT\$e").'(default)'
+            $icon = (Get-ItemProperty "Registry::HKEY_CLASSES_ROOT\$type\DefaultIcon").'(default)'
+            Check "$e shows $icon" ([Win.Icon]::ExtractIconEx($icon, 0, [IntPtr[]]::new(1), [IntPtr[]]::new(1), 1) -gt 0)
+          }
           foreach ($f in 'outputs.json', 'secret.key', 'prefs\someone.json') {
             Check "kept $f" (Test-Path "$data\$f")
           }
