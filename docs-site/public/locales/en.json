@@ -514,7 +514,7 @@
           "text": "Shows from 2.5 open unchanged. Once a show is saved in 2.6, keep it on 2.6 or later: LivePlay 2.5 would drop its tabs, cart pages and connections."
         }
       },
-      "fixes": "more dependable events and connections, playback that no longer stalls on missing media, imports that never overwrite another cue's file, keyboard shortcuts that stay out of popovers and editors, cart buttons that Companion fires correctly on every page, corrected macOS builds (now macOS 13.3 or later), a window that fits beside other apps, clearer accent colours, and a tidier Settings page with settings grouped by topic, a description under each and a badge for who it belongs to."
+      "fixes": "more dependable events and connections, playback that no longer stalls on missing media, imports that never overwrite another cue's file, keyboard shortcuts that stay out of popovers and editors, cart buttons that Companion fires correctly on every page, corrected macOS builds (now macOS 13.3 or later), a window that fits beside other apps, clearer accent colours, and a tidier Settings page with settings grouped by topic, a description under each and a badge for who it belongs to. 2.6.1 fixes MIDI settings that didn't save, outputs that played on the wrong channels or stayed silent after being unplugged, music that stayed low after a duck, accounts and output settings lost in an update, and file icons on Linux."
     },
     "v25": {
       "title": "A real mixer for your show.",

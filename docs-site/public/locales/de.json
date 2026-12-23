@@ -514,7 +514,7 @@
           "text": "Shows aus 2.5 öffnen sich unverändert. Sobald eine Show in 2.6 gespeichert ist, bleiben Sie bei 2.6 oder neuer: LivePlay 2.5 würde ihre Tabs, Cart-Seiten und Verbindungen verwerfen."
         }
       },
-      "fixes": "zuverlässigere Ereignisse und Verbindungen, Wiedergabe, die bei fehlenden Medien nicht mehr hängen bleibt, Importe, die nie die Datei eines anderen Cues überschreiben, Tastenkürzel, die sich aus Popovers und Editoren heraushalten, Cart-Tasten, die Companion auf jeder Seite richtig auslöst, korrigierte macOS-Builds (jetzt macOS 13.3 oder neuer), ein Fenster, das neben andere Apps passt, klarere Akzentfarben und eine aufgeräumtere Einstellungsseite mit nach Themen gruppierten Einstellungen, einer Erklärung unter jeder und einem Abzeichen dafür, wem sie gehört."
+      "fixes": "zuverlässigere Ereignisse und Verbindungen, Wiedergabe, die bei fehlenden Medien nicht mehr hängen bleibt, Importe, die nie die Datei eines anderen Cues überschreiben, Tastenkürzel, die sich aus Popovers und Editoren heraushalten, Cart-Tasten, die Companion auf jeder Seite richtig auslöst, korrigierte macOS-Builds (jetzt macOS 13.3 oder neuer), ein Fenster, das neben andere Apps passt, klarere Akzentfarben und eine aufgeräumtere Einstellungsseite mit nach Themen gruppierten Einstellungen, einer Erklärung unter jeder und einem Abzeichen dafür, wem sie gehört. 2.6.1 behebt MIDI-Einstellungen, die nicht gespeichert wurden, Ausgänge, die auf falschen Kanälen spielten oder nach dem Abziehen stumm blieben, Musik, die nach dem Ducking leise blieb, Konten und Ausgangseinstellungen, die bei einem Update verloren gingen, und Dateisymbole unter Linux."
     },
     "v25": {
       "title": "Ein echter Mixer für Ihre Show.",

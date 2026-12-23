@@ -16,15 +16,22 @@ Links like [#99](https://github.com/tdoukinitsas/liveplay/issues/99) point to th
 
 ## 2.6.x: bug fixes
 
-2.6.1 fixes the two open bugs below. Any other small bugs reported against 2.6 go into 2.6.x releases as they come in.
+2.6.1 fixes the bugs below. Any other small bugs reported against 2.6 go into 2.6.x releases as they come in.
 
-- [ ] **MIDI settings aren't saved on Linux** ([#99](https://github.com/tdoukinitsas/liveplay/issues/99))
-  - Choosing a MIDI device fails with "An object could not be cloned", so nothing is saved.
-  - Seen on Ubuntu Studio 26.04 and 26.10 with LivePlay 2.5.3 and 2.6.0.
-  - The settings are sent to the Electron main process as a reactive object (`useMidiController.ts`, `saveConfig`). They need converting to a plain object first.
-- [ ] **Wrong icon on `.liveplay` and `.lpa` files on Linux** ([#98](https://github.com/tdoukinitsas/liveplay/issues/98))
-  - With the 2.6.0 `.deb`, the file icon points at another app's icon file. The files still open in LivePlay.
-  - Check the MIME-type icon name and the icon sizes the `.deb` and `.rpm` packages install.
+- [x] **MIDI settings aren't saved** ([#99](https://github.com/tdoukinitsas/liveplay/issues/99))
+  - Choosing a MIDI device failed with "An object could not be cloned", so nothing was saved. It was reported on Linux and affected every platform.
+- [x] **Wrong icon on `.liveplay` and `.lpa` files on Linux** ([#98](https://github.com/tdoukinitsas/liveplay/issues/98))
+- [x] **Outputs of a multichannel device play on the wrong channels** ([#107](https://github.com/tdoukinitsas/liveplay/issues/107))
+- [x] **An output that is unplugged stays silent when it returns**, and stops every other output if it was the main one.
+- [x] **Cues stay at the duck level** after overlapping pads, a pad pressed twice or Stop All.
+- [x] **Accounts, output settings and preferences are lost in an update** on macOS and on Windows installs for one user.
+- [x] **LivePlay Server doesn't open from Finder on macOS**, and its icon sits at the edge of the disk image window.
+
+Known and still to do:
+
+- [ ] A MIDI interface used for events stays silent after it is replugged on Linux and macOS, until the server restarts.
+- [ ] An output that is missing when a show opens isn't picked up when it is plugged in later.
+- [ ] A looping MP3 whose in-point is more than about 40 seconds into the file can cause a short dropout each time it loops.
 
 ---
 

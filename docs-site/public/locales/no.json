@@ -514,7 +514,7 @@
           "text": "Show fra 2.5 åpnes uendret. Når et show først er lagret i 2.6, bør du holde deg til 2.6 eller nyere: LivePlay 2.5 ville miste fanene, cartsidene og tilkoblingene."
         }
       },
-      "fixes": "mer pålitelige hendelser og tilkoblinger, avspilling som ikke lenger stopper opp ved manglende media, import som aldri overskriver filen til en annen cue, hurtigtaster som holder seg unna popup-vinduer og redigeringsfelt, cartknapper som Companion utløser riktig på hver side, korrigerte macOS-bygg (nå macOS 13.3 eller nyere), et vindu som passer ved siden av andre apper, tydeligere aksentfarger og en ryddigere innstillingsside med innstillingene gruppert etter tema, en forklaring under hver og et merke for hvem den tilhører."
+      "fixes": "mer pålitelige hendelser og tilkoblinger, avspilling som ikke lenger stopper opp ved manglende media, import som aldri overskriver filen til en annen cue, hurtigtaster som holder seg unna popup-vinduer og redigeringsfelt, cartknapper som Companion utløser riktig på hver side, korrigerte macOS-bygg (nå macOS 13.3 eller nyere), et vindu som passer ved siden av andre apper, tydeligere aksentfarger og en ryddigere innstillingsside med innstillingene gruppert etter tema, en forklaring under hver og et merke for hvem den tilhører. 2.6.1 retter MIDI-innstillinger som ikke ble lagret, utganger som spilte på feil kanaler eller forble stille etter å ha blitt koblet fra, musikk som forble lav etter ducking, kontoer og utgangsinnstillinger som gikk tapt ved oppdatering, og filikoner på Linux."
     },
     "v25": {
       "title": "En ekte mikser for showet ditt.",

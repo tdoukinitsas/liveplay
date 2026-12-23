@@ -74,7 +74,7 @@ cmake --build --preset vs2022
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-Use `default` instead of `vs2022` for the Ninja build. There are fifteen registered CTest suites: meter, device_name, device_channels, media_names, show_tabs, secret_headers, secrets, mixer, biquad, dynamics, stereo, drift, topo, envelope and waveform.
+Use `default` instead of `vs2022` for the Ninja build. There are seventeen registered CTest suites: meter, device_name, device_channels, media_names, data_dir, duck_ledger, show_tabs, secret_headers, secrets, mixer, biquad, dynamics, stereo, drift, topo, envelope and waveform.
 
 ## Repository map
 
