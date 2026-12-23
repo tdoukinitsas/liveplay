@@ -79,7 +79,6 @@
         "ext": "liveplay",
         "name": "LivePlay Project",
         "description": "LivePlay Project File",
-        "mimeType": "application/x-liveplay",
         "role": "Editor",
         "icon": "assets/icons/4092w/liveplay-document@4092px.png"
       },
@@ -87,7 +86,6 @@
         "ext": "lpa",
         "name": "LivePlay Archive",
         "description": "LivePlay Project Archive",
-        "mimeType": "application/x-liveplay-archive",
         "role": "Editor",
         "icon": "assets/icons/4092w/liveplay-archive@4092.png"
       }
@@ -186,11 +184,33 @@
       ],
       "icon": "assets/icons/linux",
       "category": "AudioVideo",
+      "mimeTypes": [
+        "application/x-liveplay",
+        "application/x-liveplay-archive"
+      ],
+      "extraFiles": [
+        {
+          "from": "assets/linux/liveplay-mime.xml",
+          "to": "usr/share/mime/packages/liveplay.xml"
+        }
+      ],
       "extraResources": [
         {
           "from": "../server/build/liveplay-server",
           "to": "server-bin/liveplay-server"
         }
+      ]
+    },
+    "deb": {
+      "fpm": [
+        "assets/linux/liveplay-mime.xml=/usr/share/mime/packages/liveplay.xml",
+        "assets/icons/linux-mimetypes/=/usr/share/icons/hicolor"
+      ]
+    },
+    "rpm": {
+      "fpm": [
+        "assets/linux/liveplay-mime.xml=/usr/share/mime/packages/liveplay.xml",
+        "assets/icons/linux-mimetypes/=/usr/share/icons/hicolor"
       ]
     }
   }
