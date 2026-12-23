@@ -212,7 +212,8 @@
     "autosave": "Autolagring",
     "unsavedChanges": "Ulagrede endringer",
     "creating": "Oppretter prosjekt…",
-    "loading": "Laster inn prosjekt…"
+    "loading": "Laster inn prosjekt…",
+    "saveFailed": "LivePlay kunne ikke lagre prosjektet. Endringene dine er fortsatt åpne her."
   },
   "playlist": {
     "title": "Spilleliste",
@@ -743,7 +744,8 @@
     "statusCompleted": "Fullført",
     "statusError": "Feil",
     "downloadError": "Nedlastingen mislyktes. Prøv igjen.",
-    "noProjectOpen": "Åpne eller opprett et prosjekt først."
+    "noProjectOpen": "Åpne eller opprett et prosjekt først.",
+    "localOnly": "YouTube-import fungerer bare når lydserveren kjører på denne datamaskinen."
   },
   "update": {
     "updateAvailable": "Oppdatering tilgjengelig",
@@ -771,11 +773,13 @@
   "exportProgress": {
     "title": "Eksporterer prosjekt",
     "message": "Komprimerer",
-    "downloading": "Laster ned"
+    "downloading": "Laster ned",
+    "failed": "Prosjektet kunne ikke eksporteres: {error}"
   },
   "importProgress": {
     "title": "Importerer prosjekt",
-    "message": "Pakker ut"
+    "message": "Pakker ut",
+    "failed": "Prosjektet kunne ikke importeres: {error}"
   },
   "midi": {
     "configTitle": "Oppsett av MIDI-kontroller",

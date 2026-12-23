@@ -375,13 +375,13 @@ function createClient() {
       lastError.value = null;
       failedReconnectAttempts.value = 0;
       clearConnectionLostTimer();
-      const wasLost = connectionLost.value;
       connectionLost.value = false;
-      // Fires only on a recovery, never on the very first connect. Subscribers
+      // Fires on every recovery, never on the very first connect. Subscribers
       // (useConnectionGuard) use this to verify the server still holds the
       // session we think it does — a restarted server accepts the socket but
-      // has forgotten the project.
-      if (wasLost) {
+      // has forgotten the project. However short the gap: a server that crashes
+      // is back in well under the grace period for the "connection lost" screen.
+      if (hasEverConnected) {
         for (const cb of reconnectedSubscribers) {
           try { cb(); } catch (e) { console.warn('[liveplay] reconnect handler threw:', e); }
         }
@@ -406,6 +406,7 @@ function createClient() {
         // cues added in the meantime show up; subscribers (useProject)
         // can listen on onPlaybackSnapshot to do a header re-sync as well.
         void fetchCues().catch(() => {});
+        void fetchBuses().catch(() => {});
       }
     };
 

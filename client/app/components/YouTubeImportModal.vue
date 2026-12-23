@@ -264,9 +264,18 @@ const importDownloadedFile = async (fileName: string, filePath: string) => {
 };
 
 const getAudioDuration = async (filePath: string): Promise<number> => {
-  // Use Audio API to get duration
+  try {
+    const md: any = await useLiveplayServer().fetchMetadata(filePath);
+    if (md?.duration_ms > 0) return md.duration_ms / 1000;
+  } catch (e) {
+    console.warn('[youtube] fetchMetadata failed, asking the browser:', e);
+  }
   return new Promise((resolve) => {
-    const audio = new Audio(`file:///${filePath.replace(/\\/g, '/')}`);
+    // Escaped: a # in a title would otherwise end the path there, the file
+    // fail to load, and the cue be cut at the 60 s fallback below.
+    const url = 'file:///' + encodeURI(filePath.replace(/\\/g, '/').replace(/^\//, ''))
+      .replace(/#/g, '%23').replace(/\?/g, '%3F');
+    const audio = new Audio(url);
     audio.addEventListener('loadedmetadata', () => {
       resolve(audio.duration);
     });

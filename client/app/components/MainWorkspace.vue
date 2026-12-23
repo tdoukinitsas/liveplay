@@ -655,7 +655,7 @@ if (import.meta.client && window.electronAPI) {
       if (!READONLY_ITEM_KEYS.has(key)) (item as any)[key] = value;
     }
     saveProject();
-    window.electronAPI.sendApiResponse({ requestId, success: true, cue: item });
+    window.electronAPI.sendApiResponse({ requestId, success: true, cue: JSON.parse(JSON.stringify(item)) });
   });
 
   // Update a cart slot's audio item properties (from HTTP API PATCH /api/carts/:slot)
@@ -670,7 +670,7 @@ if (import.meta.client && window.electronAPI) {
     }
     updateCartOnlyItem(item.uuid, item);
     saveProject();
-    window.electronAPI.sendApiResponse({ requestId, success: true, cart: { slot, item } });
+    window.electronAPI.sendApiResponse({ requestId, success: true, cart: { slot, item: JSON.parse(JSON.stringify(item)) } });
   });
 }
 
@@ -755,6 +755,7 @@ async function runExport(opts: { outputPath: string; downloadTo?: string }) {
     progressModal.value.percentage = 100;
   } catch (e) {
     console.error('Export failed:', e);
+    useImportNotice().showNotice(t('exportProgress.failed', { error: (e as any)?.message ?? String(e) }));
   } finally {
     setTimeout(() => { progressModal.value.visible = false; }, 400);
   }

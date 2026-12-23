@@ -1,8 +1,8 @@
 <template>
   <Teleport to="body">
-    <div v-if="rejected.length" class="import-notice" role="status">
-      <span class="material-symbols-rounded" aria-hidden="true">music_off</span>
-      <p>{{ t('importAudio.notPlayable', { files }) }}</p>
+    <div v-if="rejected.length || message" class="import-notice" role="status">
+      <span class="material-symbols-rounded" aria-hidden="true">{{ message ? 'error' : 'music_off' }}</span>
+      <p>{{ message || t('importAudio.notPlayable', { files }) }}</p>
       <button type="button" :aria-label="t('actions.close')" @click="dismiss">
         <span class="material-symbols-rounded" aria-hidden="true">close</span>
       </button>
@@ -12,7 +12,7 @@
 
 <script setup lang="ts">
 const { t } = useLocalization();
-const { rejected, dismiss } = useImportNotice();
+const { rejected, message, dismiss } = useImportNotice();
 
 const MAX_NAMES = 3;
 const files = computed(() => {

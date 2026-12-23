@@ -475,7 +475,9 @@ watch(isPlaying, (playing) => {
     currentTime.value = 0;
     warningState.value = null;
   }
-});
+  // At once, for a slot drawn while its cue is already playing (a page or
+  // window opened mid-cue).
+}, { immediate: true });
 
 onUnmounted(() => {
   if (progressInterval) {
@@ -890,7 +892,9 @@ const startWaveformPolling = () => {
             // Update duration from waveform data if available
             if (waveformData.duration && waveformData.duration > 0) {
               audioItem.duration = waveformData.duration;
-              audioItem.outPoint = waveformData.duration;
+              // Only a missing out point: this also runs when a show opens,
+              // and an out point set by hand is not ours to move.
+              if (!audioItem.outPoint) audioItem.outPoint = waveformData.duration;
             }
             
             // Update the cart-only item with waveform data

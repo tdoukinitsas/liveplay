@@ -212,7 +212,8 @@
     "autosave": "自動保存",
     "unsavedChanges": "未保存の変更",
     "creating": "プロジェクトを作成中…",
-    "loading": "プロジェクトを読み込み中…"
+    "loading": "プロジェクトを読み込み中…",
+    "saveFailed": "LivePlay はプロジェクトを保存できませんでした。変更内容はここで開いたままです。"
   },
   "playlist": {
     "title": "プレイリスト",
@@ -743,7 +744,8 @@
     "statusCompleted": "完了",
     "statusError": "エラー",
     "downloadError": "ダウンロードに失敗しました。もう一度お試しください。",
-    "noProjectOpen": "先にプロジェクトを開くか作成してください。"
+    "noProjectOpen": "先にプロジェクトを開くか作成してください。",
+    "localOnly": "YouTube からのインポートは、オーディオサーバーがこのコンピューターで動作している場合にのみ使えます。"
   },
   "update": {
     "updateAvailable": "アップデートがあります",
@@ -771,11 +773,13 @@
   "exportProgress": {
     "title": "プロジェクトをエクスポート中",
     "message": "圧縮中",
-    "downloading": "ダウンロード中"
+    "downloading": "ダウンロード中",
+    "failed": "プロジェクトをエクスポートできませんでした: {error}"
   },
   "importProgress": {
     "title": "プロジェクトをインポート中",
-    "message": "展開中"
+    "message": "展開中",
+    "failed": "プロジェクトをインポートできませんでした: {error}"
   },
   "midi": {
     "configTitle": "MIDI コントローラー設定",

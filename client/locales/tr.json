@@ -212,7 +212,8 @@
     "autosave": "Otomatik kaydet",
     "unsavedChanges": "Kaydedilmemiş değişiklikler",
     "creating": "Proje oluşturuluyor…",
-    "loading": "Proje yükleniyor…"
+    "loading": "Proje yükleniyor…",
+    "saveFailed": "LivePlay projeyi kaydedemedi. Değişiklikleriniz burada hâlâ açık."
   },
   "playlist": {
     "title": "Çalma Listesi",
@@ -743,7 +744,8 @@
     "statusCompleted": "Tamamlandı",
     "statusError": "Hata",
     "downloadError": "İndirme başarısız oldu. Lütfen tekrar deneyin.",
-    "noProjectOpen": "Önce bir proje açın veya oluşturun."
+    "noProjectOpen": "Önce bir proje açın veya oluşturun.",
+    "localOnly": "YouTube içe aktarma yalnızca ses sunucusu bu bilgisayarda çalışırken kullanılabilir."
   },
   "update": {
     "updateAvailable": "Güncelleme Mevcut",
@@ -771,11 +773,13 @@
   "exportProgress": {
     "title": "Proje Dışa Aktarılıyor",
     "message": "Sıkıştırılıyor",
-    "downloading": "İndiriliyor"
+    "downloading": "İndiriliyor",
+    "failed": "Proje dışa aktarılamadı: {error}"
   },
   "importProgress": {
     "title": "Proje İçe Aktarılıyor",
-    "message": "Çıkartılıyor"
+    "message": "Çıkartılıyor",
+    "failed": "Proje içe aktarılamadı: {error}"
   },
   "midi": {
     "configTitle": "MIDI Kontrolcü Yapılandırması",

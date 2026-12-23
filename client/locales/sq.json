@@ -212,7 +212,8 @@
     "autosave": "Ruajtje automatike",
     "unsavedChanges": "Ndryshime të paruajtura",
     "creating": "Po krijohet projekti…",
-    "loading": "Po ngarkohet projekti…"
+    "loading": "Po ngarkohet projekti…",
+    "saveFailed": "LivePlay nuk mundi ta ruante projektin. Ndryshimet tuaja janë ende të hapura këtu."
   },
   "playlist": {
     "title": "Lista e luajtjes",
@@ -743,7 +744,8 @@
     "statusCompleted": "U plotësua",
     "statusError": "Gabim",
     "downloadError": "Shkarkimi dështoi. Provoni sërish.",
-    "noProjectOpen": "Së pari hapni ose krijoni një projekt."
+    "noProjectOpen": "Së pari hapni ose krijoni një projekt.",
+    "localOnly": "Importimi nga YouTube funksionon vetëm kur serveri i audios punon në këtë kompjuter."
   },
   "update": {
     "updateAvailable": "Ka një përditësim",
@@ -771,11 +773,13 @@
   "exportProgress": {
     "title": "Po eksportohet projekti",
     "message": "Po ngjeshet",
-    "downloading": "Po shkarkohet"
+    "downloading": "Po shkarkohet",
+    "failed": "Projekti nuk mund të eksportohej: {error}"
   },
   "importProgress": {
     "title": "Po importohet projekti",
-    "message": "Po çngjeshet"
+    "message": "Po çngjeshet",
+    "failed": "Projekti nuk mund të importohej: {error}"
   },
   "midi": {
     "configTitle": "Konfigurimi i kontrolluesit MIDI",

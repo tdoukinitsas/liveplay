@@ -14,7 +14,7 @@ declare global {
       selectProjectFile: () => Promise<string | null>;
       selectAudioFiles: () => Promise<string[] | null>;
       readFile: (filePath: string) => Promise<{ success: boolean; data?: string; error?: string }>;
-      readAudioFile: (filePath: string) => Promise<{ success: boolean; data?: number[]; error?: string }>;
+      readAudioFile: (filePath: string) => Promise<{ success: boolean; data?: Uint8Array; error?: string }>;
       writeFile: (filePath: string, data: string) => Promise<{ success: boolean; error?: string }>;
       writeBinaryFile: (filePath: string, data: ArrayBuffer | Uint8Array | number[]) => Promise<{ success: boolean; error?: string }>;
       showSaveArchiveDialog: (defaultName?: string) => Promise<string | null>;
