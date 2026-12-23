@@ -1,6 +1,6 @@
 {
   "name": "liveplay",
-  "version": "2.6.0",
+  "version": "2.6.1",
   "description": "Audio cue playback application for live events",
   "homepage": "https://github.com/tdoukinitsas/liveplay",
   "main": "electron/main.js",
@@ -79,17 +79,15 @@
         "ext": "liveplay",
         "name": "LivePlay Project",
         "description": "LivePlay Project File",
-        "mimeType": "application/x-liveplay",
         "role": "Editor",
-        "icon": "assets/icons/4092w/liveplay-document@4092px.png"
+        "icon": "assets/icons/native/liveplay-document.ico"
       },
       {
         "ext": "lpa",
         "name": "LivePlay Archive",
         "description": "LivePlay Project Archive",
-        "mimeType": "application/x-liveplay-archive",
         "role": "Editor",
-        "icon": "assets/icons/4092w/liveplay-archive@4092.png"
+        "icon": "assets/icons/native/liveplay-archive.ico"
       }
     ],
     "publish": {
@@ -129,8 +127,11 @@
         "zip"
       ],
       "minimumSystemVersion": "13.3",
-      "icon": "assets/icons/4092w/app_icon_darkmode@4092px.png",
+      "icon": "assets/icons/native/liveplay.icns",
       "category": "public.app-category.music",
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "macOS asks this when your sound output also has inputs. LivePlay only plays sound and never records, so you can choose either."
+      },
       "extraResources": [
         {
           "from": "../server/build/liveplay-server",
@@ -139,29 +140,26 @@
       ]
     },
     "dmg": {
+      "background": "assets/dmg/background.png",
       "contents": [
         {
-          "x": 150,
-          "y": 220,
+          "x": 130,
+          "y": 200,
           "type": "file"
         },
         {
-          "x": 390,
-          "y": 220,
+          "x": 330,
+          "y": 200,
           "type": "link",
           "path": "/Applications"
         },
         {
-          "x": 560,
-          "y": 220,
+          "x": 530,
+          "y": 200,
           "type": "file",
           "path": "../server/build/LivePlay Server.app"
         }
-      ],
-      "window": {
-        "width": 700,
-        "height": 400
-      }
+      ]
     },
     "linux": {
       "target": [
@@ -186,11 +184,33 @@
       ],
       "icon": "assets/icons/linux",
       "category": "AudioVideo",
+      "mimeTypes": [
+        "application/x-liveplay",
+        "application/x-liveplay-archive"
+      ],
+      "extraFiles": [
+        {
+          "from": "assets/linux/liveplay-mime.xml",
+          "to": "usr/share/mime/packages/liveplay.xml"
+        }
+      ],
       "extraResources": [
         {
           "from": "../server/build/liveplay-server",
           "to": "server-bin/liveplay-server"
         }
+      ]
+    },
+    "deb": {
+      "fpm": [
+        "assets/linux/liveplay-mime.xml=/usr/share/mime/packages/liveplay.xml",
+        "assets/icons/linux-mimetypes/=/usr/share/icons/hicolor"
+      ]
+    },
+    "rpm": {
+      "fpm": [
+        "assets/linux/liveplay-mime.xml=/usr/share/mime/packages/liveplay.xml",
+        "assets/icons/linux-mimetypes/=/usr/share/icons/hicolor"
       ]
     }
   }

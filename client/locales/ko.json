@@ -212,7 +212,8 @@
     "autosave": "자동 저장",
     "unsavedChanges": "저장되지 않은 변경 사항",
     "creating": "프로젝트 만드는 중…",
-    "loading": "프로젝트 불러오는 중…"
+    "loading": "프로젝트 불러오는 중…",
+    "saveFailed": "LivePlay가 프로젝트를 저장하지 못했습니다. 변경 내용은 여기에 그대로 열려 있습니다."
   },
   "playlist": {
     "title": "재생 목록",
@@ -743,7 +744,8 @@
     "statusCompleted": "완료",
     "statusError": "오류",
     "downloadError": "다운로드에 실패했습니다. 다시 시도하세요.",
-    "noProjectOpen": "먼저 프로젝트를 열거나 만드세요."
+    "noProjectOpen": "먼저 프로젝트를 열거나 만드세요.",
+    "localOnly": "YouTube 가져오기는 오디오 서버가 이 컴퓨터에서 실행 중일 때만 사용할 수 있습니다."
   },
   "update": {
     "updateAvailable": "업데이트 있음",
@@ -771,11 +773,13 @@
   "exportProgress": {
     "title": "프로젝트 내보내는 중",
     "message": "압축 중",
-    "downloading": "다운로드 중"
+    "downloading": "다운로드 중",
+    "failed": "프로젝트를 내보낼 수 없습니다: {error}"
   },
   "importProgress": {
     "title": "프로젝트 가져오는 중",
-    "message": "압축 해제 중"
+    "message": "압축 해제 중",
+    "failed": "프로젝트를 가져올 수 없습니다: {error}"
   },
   "midi": {
     "configTitle": "MIDI 컨트롤러 설정",

@@ -272,6 +272,22 @@ export const useAudioEngine = () => {
     return findItemByIndex(nextIndex);
   };
 
+  // Drops a pending cue-to-continue without advancing: the cue was stopped, or
+  // ended while we weren't connected, rather than finishing its pass. Its saved
+  // End Behavior still goes back. With no uuid, every pending one.
+  const cancelPendingLoopContinuation = (uuid?: string) => {
+    for (const key of uuid ? [uuid] : [...pendingLoopContinuations.keys()]) {
+      const pending = pendingLoopContinuations.get(key);
+      if (!pending) continue;
+      pendingLoopContinuations.delete(key);
+      const item = findItemByUuid(key);
+      if (!item || item.type !== 'audio') continue;
+      (item as AudioItem).endBehavior = { ...pending.originalEndBehavior } as AudioItem['endBehavior'];
+      saveProject();
+      server.updateProjectItem(key, { endBehavior: (item as AudioItem).endBehavior }).catch(() => {});
+    }
+  };
+
   const removeActiveCue = (uuid: string) => {
     activeCues.value.delete(uuid);
     // Covers cues with no fadeOutDuration configured at all: they go
@@ -288,6 +304,9 @@ export const useAudioEngine = () => {
     item: AudioItem,
     advanceTarget: { action: 'next' | 'goto-item' | 'goto-index'; targetUuid?: string; targetIndex?: number[] }
   ) => {
+    // Already armed. A second press would record the 'nothing' we armed as the
+    // cue's own End Behavior, and its loop would be gone for good.
+    if (pendingLoopContinuations.has(item.uuid)) return;
     if (!activeCues.value.has(item.uuid)) {
       // Not currently playing — nothing to finish. Advance directly, same as
       // removeActiveCue's post-stop step, without ever touching endBehavior.
@@ -324,7 +343,9 @@ export const useAudioEngine = () => {
   // jump-cue (keyboard, MIDI, per-cue UI button): stop `item` right now and
   // start whatever it would have advanced to — never touches endBehavior.
   const jumpCue = (item: AudioItem) => {
-    const advanceTarget = resolveLoopContinuationTarget(item);
+    // While a cue-to-continue is armed the target is there, not on the item.
+    const advanceTarget = pendingLoopContinuations.get(item.uuid)?.advanceTarget
+      ?? resolveLoopContinuationTarget(item);
     let nextItem: AudioItem | GroupItem | null = null;
     if (advanceTarget.action === 'goto-item' && advanceTarget.targetUuid) {
       nextItem = findItemByUuid(advanceTarget.targetUuid);
@@ -474,7 +495,13 @@ export const useAudioEngine = () => {
   // cue_state edges: Playing/FadingIn/Paused create or update; Stopped
   // removes. FadingOut keeps the entry so the bar continues to render
   // its trailing seconds.
-  server.onCueState(({ cue_id, transport, playhead_seconds, item_uuid }: any) => {
+  server.onCueState(({ cue_id, transport, playhead_seconds, item_uuid, manual }: any) => {
+    // Stopped, here or by anyone else, rather than reaching the end of its
+    // pass: the operator asked for silence, not for the next cue.
+    if (manual) {
+      const stopped = item_uuid || findItemByServerCueId(cue_id)?.uuid;
+      if (stopped) cancelPendingLoopContinuation(stopped);
+    }
     if (transport === TRANSPORT_STOPPED) {
       // Remove by item_uuid first (activeCues is keyed by item uuid and the
       // server now includes it) — mirroring the upsert path below. Matching
@@ -533,6 +560,22 @@ export const useAudioEngine = () => {
       masterGainDb.value = snap.master_gain_db;
     }
     nextItemOverrideUuid.value = snap?.next_item_uuid || null;
+
+    // The snapshot lists everything on air. A cue that ended while we were
+    // disconnected sent its "stopped" to nobody, and would show as playing (and
+    // keep its cart lit) until it was played again.
+    if (Array.isArray(snap?.cues)) {
+      const onAir = new Set<string>();
+      for (const c of snap.cues) { onAir.add(c.cue_id); if (c.item_uuid) onAir.add(c.item_uuid); }
+      let ended = false;
+      for (const [uuid, cue] of [...activeCues.value]) {
+        if (onAir.has(uuid) || (cue.serverCueId && onAir.has(cue.serverCueId))) continue;
+        cancelPendingLoopContinuation(uuid);
+        activeCues.value.delete(uuid);
+        ended = true;
+      }
+      if (ended) recomputeActiveGroups();
+    }
   });
 
   // Doc_patch: server-driven state changes other clients might trigger.
@@ -639,6 +682,7 @@ export const useAudioEngine = () => {
 
   const stopCue = async (uuid: string) => {
     if (!uuid) return;
+    cancelPendingLoopContinuation(uuid);
     // The server treats a single-cue stop as a manual stop for Up-Next arming.
     server.stopItem(uuid);
   };
@@ -672,9 +716,11 @@ export const useAudioEngine = () => {
   // Stop All fade (settings.stopAllFadeMs, default 1 s). Set that to 0 in
   // Project Settings for an instant panic.
   const stopAllCues = async () => {
+    cancelPendingLoopContinuation();
     server.stopAll();
   };
   const panicStop   = async () => {
+    cancelPendingLoopContinuation();
     server.stopAll();
   };
 

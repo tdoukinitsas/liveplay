@@ -307,7 +307,9 @@ void DiscoveryBeacon::run_loop() {
                 {"instanceId", cfg_.instance_id},
             };
         }
-        return payload.dump();
+        // The PC's name is whatever its owner typed; a byte that isn't UTF-8
+        // must not throw on this thread, where nothing would catch it.
+        return payload.dump(-1, ' ', false, json::error_handler_t::replace);
     };
 
     // sendto helper that honours per-target multicast egress interface.

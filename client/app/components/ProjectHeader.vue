@@ -14,7 +14,7 @@
         :title="currentProject?.name"
       >{{ currentProject?.name || t('project.noProject') }}</h2>
       <span
-        v-if="currentProject && !autoSaveEnabled && hasUnsavedChanges"
+        v-if="currentProject && hasUnsavedChanges"
         class="unsaved-pill"
       >{{ t('project.unsavedChanges') }}</span>
     </div>
@@ -386,7 +386,7 @@ const updateClock = () => {
 
 // ---- LTC timecode ----------------------------------------------------------
 
-// Frame-rate lookup: index matches the ltcFrameRateIndex values in project.ts
+// Frame-rate lookup: index matches the ltcFrameRate values in project.ts
 const FPS_TABLE = [24, 25, 29.97, 29.97, 30] as const;
 
 function parseTcToFrames(tc: string, fps: number): number {
@@ -420,10 +420,10 @@ const ltcTimecode = computed<string | null>(() => {
   for (const [uuid, cue] of activeCues.value) {
     const item = findItemByUuid(uuid);
     if (!item || item.type !== 'audio') continue;
-    const ai = item as AudioItem & { ltcEnabled?: boolean; ltcFrameRateIndex?: number; ltcStartTimecode?: string };
+    const ai = item as AudioItem & { ltcEnabled?: boolean; ltcFrameRate?: number; ltcStartTimecode?: string };
     if (!ai.ltcEnabled) continue;
 
-    const fps = FPS_TABLE[ai.ltcFrameRateIndex ?? 4] ?? 30;
+    const fps = FPS_TABLE[ai.ltcFrameRate ?? 4] ?? 30;
     const startTc = ai.ltcStartTimecode ?? '00:00:00:00';
     const startFrames = parseTcToFrames(startTc, fps);
     const elapsedFrames = Math.floor(cue.currentTime * fps);

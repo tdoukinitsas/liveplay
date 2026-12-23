@@ -31,6 +31,7 @@ process.on('uncaughtException', (err) => {
 });
 
 let ffmpegPath = null;
+let ffmpegSetup = Promise.resolve();   // settles once ffmpegPath is known
 let ffmpegAvailable = false;
 
 // ===========================================================================
@@ -97,14 +98,43 @@ function isPidAlive(pid) {
   catch (e) { return e.code === 'EPERM'; /* process exists but we lack permission */ }
 }
 
-async function probeServerHealth(port, timeoutMs = 1000) {
+// What answers /api/health on this machine: { pid } (null from a server older
+// than 2.6.1), or null when nothing does.
+async function readServerHealth(port, timeoutMs = 1000) {
   return new Promise((resolve) => {
     const req = require('http').get(
       { host: '127.0.0.1', port, path: '/api/health', timeout: timeoutMs },
-      (res) => { resolve(res.statusCode === 200); res.resume(); },
+      (res) => {
+        let body = '';
+        res.setEncoding('utf8');
+        res.on('data', (chunk) => { body += chunk; });
+        res.on('error', () => resolve(null));
+        res.on('end', () => {
+          if (res.statusCode !== 200) { resolve(null); return; }
+          let pid = null;
+          try { pid = JSON.parse(body).pid; } catch {}
+          resolve({ pid: Number.isInteger(pid) ? pid : null });
+        });
+      },
     );
-    req.on('timeout', () => { req.destroy(); resolve(false); });
-    req.on('error',   () => resolve(false));
+    req.on('timeout', () => { req.destroy(); resolve(null); });
+    req.on('error',   () => resolve(null));
+  });
+}
+
+async function probeServerHealth(port, timeoutMs = 1000) {
+  return (await readServerHealth(port, timeoutMs)) !== null;
+}
+
+// Is this PID a LivePlay server? The one we remember may have crashed since,
+// and the OS hands PIDs out again.
+function isServerProcess(pid) {
+  const cmd = process.platform === 'win32'
+    ? `tasklist /FI "PID eq ${pid}" /FO CSV /NH`
+    : `ps -p ${pid} -o comm=`;
+  return new Promise((resolve) => {
+    exec(cmd, { windowsHide: true }, (err, stdout) =>
+      resolve(!err && /liveplay-server/i.test(String(stdout))));
   });
 }
 
@@ -480,10 +510,10 @@ function clearRecentProjects() {
 // ---------------------------------------------------------------------------
 // Best-effort Windows Firewall rules. Discovery relies on inbound UDP (the
 // server receiving solicitations, the client receiving beacons/unicast
-// replies). The NSIS installer adds proper program rules at install time
-// (elevated); this runtime pass is a fallback for portable/dev runs. It is
-// skipped unless we're elevated — netsh silently fails otherwise — and it
-// only runs once per machine (a marker file guards repeat work).
+// replies). Adding a rule needs administrator rights, so both this and the
+// same rules in the installer only take when run as administrator; a normal
+// per-user install gets Windows' own firewall question the first time LivePlay
+// listens. It only runs once per machine (a marker file guards repeat work).
 // ---------------------------------------------------------------------------
 function ensureFirewallRules() {
   if (process.platform !== 'win32') return;
@@ -517,15 +547,14 @@ function ensureFirewallRules() {
         if (err) {
           // Almost always "requires elevation" — expected for non-admin runs.
           console.warn('[liveplay-firewall] could not add', proto, 'rule for', name,
-                       '(needs admin / handled by installer):', err.message);
+                       '(needs admin; Windows asks instead):', err.message);
         } else {
           console.log('[liveplay-firewall] inbound', proto, 'rule ensured for', name);
         }
       });
     }
   }
-  // Write the marker regardless so we don't re-spawn netsh every launch; the
-  // installer is the authoritative path for users who declined elevation.
+  // Write the marker regardless so we don't re-spawn netsh every launch.
   if (attempted) {
     try { fs.writeFileSync(markerPath, new Date().toISOString()); } catch {}
   }
@@ -560,9 +589,13 @@ async function tryReattachLiveplayServer() {
   if (liveplayServerProc || liveplayServerPid) return;
   const lock = readLiveplayLock();
   if (!lock) return;
-  if (isPidAlive(lock.pid) && await probeServerHealth(lock.port)) {
-    console.log('[liveplay-server] reattaching to pid', lock.pid, 'on port', lock.port);
-    liveplayServerPid  = lock.pid;
+  // Its own answer over the lockfile's: a server that crashed and restarted
+  // itself is the same server under a new PID.
+  const health = await readServerHealth(lock.port);
+  const pid = health && (health.pid ?? (isPidAlive(lock.pid) ? lock.pid : null));
+  if (pid) {
+    console.log('[liveplay-server] reattaching to pid', pid, 'on port', lock.port);
+    liveplayServerPid  = pid;
     liveplayServerPort = lock.port;
     notifyServerStateChange();
     return;
@@ -571,7 +604,18 @@ async function tryReattachLiveplayServer() {
   deleteLiveplayLock();
 }
 
-async function startLiveplayServer() {
+// One start at a time: a second click on Local while the first is still coming
+// up must join it, not launch another server.
+let liveplayServerStarting = null;
+function startLiveplayServer() {
+  if (!liveplayServerStarting) {
+    liveplayServerStarting = launchLiveplayServer()
+      .finally(() => { liveplayServerStarting = null; });
+  }
+  return liveplayServerStarting;
+}
+
+async function launchLiveplayServer() {
   // Already managing one in this process — nothing to do.
   if (liveplayServerProc || liveplayServerPid) return;
 
@@ -581,6 +625,18 @@ async function startLiveplayServer() {
   // Try reattaching first in case another instance left a running server.
   await tryReattachLiveplayServer();
   if (liveplayServerProc || liveplayServerPid) return;
+
+  // One may be running that never wrote our lockfile: the "LivePlay Server"
+  // shortcut, or a server that crashed and restarted itself. Use it.
+  const running = await readServerHealth(cfg.localPort);
+  if (running) {
+    console.log('[liveplay-server] already running on port', cfg.localPort, 'pid', running.pid);
+    liveplayServerPid  = running.pid;
+    liveplayServerPort = cfg.localPort;
+    if (running.pid) writeLiveplayLock(running.pid, cfg.localPort);
+    notifyServerStateChange();
+    return;
+  }
 
   const exePath = resolveServerBinaryPath();
   if (!fs.existsSync(exePath)) {
@@ -645,7 +701,7 @@ async function startLiveplayServer() {
       // behind the LivePlay window.
       const appleScript = [
         'tell application "Terminal"',
-        `  do script "${cmdLine.replace(/"/g, '\\"')}"`,
+        `  do script "${cmdLine.replace(/[\\"]/g, '\\$&')}"`,
         '  activate',
         'end tell',
       ].join('\n');
@@ -676,6 +732,8 @@ async function startLiveplayServer() {
   // or the server itself (Linux). We don't track its lifetime — the real
   // server's PID arrives via the pidfile within ~1 s. unref() so Electron
   // can quit independently.
+  // Without a listener a failed launch is an uncaught exception.
+  liveplayServerProc.on('error', (e) => console.error('[liveplay-server] launch failed:', e));
   try { liveplayServerProc.unref(); } catch {}
   liveplayServerProc = null;   // discard the launcher handle
 
@@ -710,19 +768,18 @@ async function pollPidfileForServerPid(lockPath) {
 // process (visible terminal, written PID via pidfile), we only have a PID
 // to work with — there is no ChildProcess handle.
 async function stopLiveplayServer() {
-  let pid = liveplayServerPid;
+  // Ask the server itself first: after a crash it restarts under a new PID, and
+  // the one we were given may by now belong to something else entirely. A server
+  // that doesn't answer, or is too old to say, goes by what we remember.
+  const lock = readLiveplayLock();
+  const port = liveplayServerPort ?? lock?.port ?? readLiveplayConfig().localPort;
+  let pid = (await readServerHealth(port))?.pid ?? null;
   if (!pid) {
-    // We lost track of it (e.g. the pidfile poll timed out), but the lockfile
-    // may still name it. Only trust that PID if the server on its port
-    // answers: a lock left by a crash or a reboot can name a PID the OS has
-    // since handed to something else entirely.
-    const lock = readLiveplayLock();
-    if (lock && Number.isInteger(lock.pid) && isPidAlive(lock.pid) &&
-        await probeServerHealth(lock.port)) {
-      pid = lock.pid;
-    }
+    const known = liveplayServerPid ?? lock?.pid;
+    if (isPidAlive(known) && await isServerProcess(known)) pid = known;
   }
   if (!pid) {
+    liveplayServerPid = null;
     deleteLiveplayLock();
     notifyServerStateChange();
     return;
@@ -817,7 +874,11 @@ ipcMain.handle('liveplay-server:get-status', () => liveplayServerStatus());
 // liveplay-server keeps running and is reattached on the next launch).
 // `exit` just quits without touching the server.
 ipcMain.handle('app:relaunch', () => {
-  app.relaunch();
+  // An AppImage runs from a mount that goes away with this process, so the
+  // file itself has to be started again, not the program inside it.
+  app.relaunch(process.env.APPIMAGE
+    ? { execPath: process.env.APPIMAGE, args: process.argv.slice(1) }
+    : undefined);
   app.exit(0);
   return true;
 });
@@ -1768,6 +1829,20 @@ autoUpdater.on('checking-for-update', () => {
 
 autoUpdater.on('update-available', (info) => {
   console.log('Update available:', info.version);
+  // macOS only installs an update into a signed app, which LivePlay isn't: the
+  // download would finish and "Install Now" do nothing. Send people to the
+  // download page instead.
+  if (process.platform === 'darwin') {
+    mainWindow?.webContents.send('manual-update-available', {
+      currentVersion: app.getVersion(),
+      newVersion: info.version,
+      releaseNotes: info.releaseNotes,
+      releaseDate: info.releaseDate,
+      isManualUpdate: true,
+      downloadUrl: 'https://tdoukinitsas.github.io/liveplay/'
+    });
+    return;
+  }
   if (mainWindow) {
     mainWindow.webContents.send('update-available', {
       currentVersion: app.getVersion(),
@@ -1784,6 +1859,8 @@ autoUpdater.on('update-not-available', (info) => {
 
 autoUpdater.on('error', (err) => {
   console.error('Error in auto-updater:', err);
+  // An install that failed leaves the app open, so closing it must ask again.
+  quitConfirmed = false;
   console.log('Falling back to manual update check...');
   
   // Fallback to manual update check
@@ -1979,8 +2056,20 @@ function createWindow() {
   mainWindow.on('close', (e) => {
     if (quitConfirmed) return;
     if (!mainWindow || mainWindow.webContents.isDestroyed()) return;
+    if (mainWindow.webContents.isCrashed()) return;
     e.preventDefault();
     mainWindow.webContents.send('app:request-quit');
+  });
+
+  // A crashed page is a blank window over a server that is still playing: load
+  // it again. Not twice in a row, or a page that crashes on load would loop.
+  let lastRendererCrash = 0;
+  mainWindow.webContents.on('render-process-gone', (_e, details) => {
+    console.error('[renderer] gone:', details.reason, details.exitCode);
+    if (details.reason === 'clean-exit' || quitConfirmed) return;
+    const again = Date.now() - lastRendererCrash < 15000;
+    lastRendererCrash = Date.now();
+    if (!again) mainWindow?.webContents.reload();
   });
 
   mainWindow.on('closed', () => {
@@ -2590,7 +2679,10 @@ function createMenu(locale = 'en', isDev = false) {
   currentLocale = locale;
   const t = menuTranslations[locale] || menuTranslations.en;
   
+  const isMac = process.platform === 'darwin';
   const template = [
+    // macOS turns the first menu into the application menu, whatever it is.
+    ...(isMac ? [{ role: 'appMenu' }] : []),
     {
       label: t.file,
       submenu: [
@@ -2658,6 +2750,9 @@ function createMenu(locale = 'en', isDev = false) {
         }
       ]
     },
+    // On macOS the clipboard keys belong to this menu: without it Cmd+C, V, X, A
+    // and Z do nothing in a text field.
+    ...(isMac ? [{ role: 'editMenu' }] : []),
     {
       label: t.view,
       submenu: [
@@ -2846,10 +2941,9 @@ ipcMain.handle('read-file', async (event, filePath) => {
 
 ipcMain.handle('read-audio-file', async (event, filePath) => {
   try {
-    const data = fs.readFileSync(filePath);
-    // Convert Node.js Buffer to ArrayBuffer
-    const arrayBuffer = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
-    return { success: true, data: Array.from(new Uint8Array(arrayBuffer)) };
+    // As bytes, not a plain array: that took some 18 times the file's size in
+    // memory and failed outright above 128 MB, which an .lpa easily is.
+    return { success: true, data: await fs.promises.readFile(filePath) };
   } catch (error) {
     return { success: false, error: error.message };
   }
@@ -2960,7 +3054,7 @@ ipcMain.handle('open-external', async (event, url) => {
 
 // Update menu language from renderer
 ipcMain.handle('update-menu-language', async (event, locale) => {
-  createMenu(locale, isDevMode);
+  if (locale !== currentLocale) createMenu(locale, isDevMode);
   return { success: true };
 });
 
@@ -3003,7 +3097,10 @@ ipcMain.handle('download-update', async () => {
   }
 });
 
-ipcMain.handle('install-update', () => {
+ipcMain.handle('install-update', async () => {
+  // The server runs from the folder being replaced. Left running it blocks the
+  // Windows installer, and on Linux the new app would go on using the old one.
+  if (readLiveplayConfig().mode === 'local') await stopLiveplayServer();
   // The user already opted into the update, so bypass the close veto /
   // quit-confirmation dialog and let electron-updater quit + relaunch.
   quitConfirmed = true;
@@ -3421,6 +3518,7 @@ ipcMain.handle('is-dev-mode', () => {
 
 // Check FFmpeg availability
 ipcMain.handle('check-ffmpeg', async () => {
+  await ffmpegSetup;
   return {
     available: ffmpegAvailable,
     path: ffmpegPath || null
@@ -3597,7 +3695,9 @@ function uniqueMediaStem(dir, stem, ext) {
 
 // YouTube Download Handler
 ipcMain.handle('download-youtube-audio', async (event, videoId, title, projectFolderPath) => {
-  return new Promise(async (resolve, reject) => {
+  // The rejection is caught here as well as inside: a throw in an async executor
+  // (a folder that can't be created) would leave the promise pending for ever.
+  return new Promise((resolve, reject) => { (async () => {
     const yt = readYouTubeSettings();
     console.log('YouTube download - Project folder path:', projectFolderPath);
     
@@ -3645,6 +3745,7 @@ ipcMain.handle('download-youtube-audio', async (event, videoId, title, projectFo
       return;
     }
     
+    await ffmpegSetup;
     if (!ffmpegAvailable) {
       reject(new Error('Could not start the bundled FFmpeg. Restart LivePlay and try again.'));
       return;
@@ -3855,7 +3956,7 @@ ipcMain.handle('download-youtube-audio', async (event, videoId, title, projectFo
       
       reject(new Error(`Download failed: ${error.message}`));
     }
-  });
+  })().catch(reject); });
 });
 
 // Register custom protocol for app
@@ -3895,11 +3996,11 @@ if (!gotTheLock) {
   });
 
   app.whenReady().then(async () => {
-    // Setup bundled ffmpeg before creating window
-    const ffmpegReady = await checkAndSetupFfmpeg();
-    if (!ffmpegReady) {
-      console.error('Warning: Bundled ffmpeg failed to initialize. Audio processing may be limited.');
-    }
+    // In the background: only YouTube import needs ffmpeg, and its first run
+    // can take seconds (macOS checks a new binary), with no window meanwhile.
+    ffmpegSetup = checkAndSetupFfmpeg().then((ready) => {
+      if (!ready) console.error('Warning: Bundled ffmpeg failed to initialize. Audio processing may be limited.');
+    });
 
     // At boot we ONLY adopt an already-running server (via the lockfile).
     // Spawning a fresh server is deferred until the user explicitly picks
@@ -3908,7 +4009,7 @@ if (!gotTheLock) {
     void tryReattachLiveplayServer();
 
     // Best-effort firewall rules so LAN discovery's inbound UDP isn't dropped
-    // (no-op on non-Windows / non-elevated; the installer is authoritative).
+    // (no-op on non-Windows, and without administrator rights).
     try { ensureFirewallRules(); } catch (e) { console.warn('[liveplay-firewall]', e); }
 
     // Start listening for discovery beacons early so the welcome screen's

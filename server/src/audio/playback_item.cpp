@@ -23,6 +23,14 @@ inline float db_to_lin(float db) noexcept {
     return std::pow(10.0f, db * 0.05f);
 }
 
+// A sample no recording contains: not a number, infinite, or absurdly large
+// (a damaged 32-bit float file). One of them would stay in the filters it
+// passed through for good, and silence that bus until it was rebuilt.
+inline Sample usable(Sample v) noexcept {
+    constexpr Sample kMost = 1.0e6f;   // +120 dB
+    return v > -kMost && v < kMost ? v : 0.0f;   // false for NaN as well
+}
+
 // Deinterleave `src` (frame_count × ch frames) into per-channel buffers `dst`.
 // Out-of-range source channels copy from the closest in-range channel; LTC
 // virtual channel is handled separately by the caller.
@@ -35,7 +43,7 @@ inline void deinterleave_to(const Sample* src,
         Sample* d = dst[c];
         if (c < file_ch) {
             for (std::size_t i = 0; i < frame_count; ++i) {
-                d[i] = src[i * file_ch + c];
+                d[i] = usable(src[i * file_ch + c]);
             }
         } else {
             // The caller may pass extra dst channels (e.g. LTC slot). Silence.
@@ -188,6 +196,8 @@ void PlaybackItem::play() {
     // would snap the gain and re-run the fade-in).
     if (st == TransportState::Paused) { resume(); return; }
 
+    stop_requested_.store(false, std::memory_order_release);
+
     // From Stopped, rewind to the start frame if a fade-out or natural end
     // left the decoder elsewhere. The audio thread does not touch a Stopped
     // item, so the playhead can be written here without racing it.
@@ -241,6 +251,8 @@ void PlaybackItem::stop() {
 void PlaybackItem::stop(std::chrono::milliseconds fade) {
     const TransportState st = transport_.load(std::memory_order_acquire);
     if (st == TransportState::Stopped) return;
+    // Before the transport changes, so whoever sees the change sees this too.
+    stop_requested_.store(true, std::memory_order_release);
     // A paused cue is already silent: a fade from there would play it again
     // for the length of the fade.
     if (st == TransportState::Paused) { stop_now(); return; }
@@ -847,16 +859,25 @@ std::size_t PlaybackItem::render_block(Sample* const* out_channel_buffers,
         fade_elapsed_samples_.store(new_elapsed, std::memory_order_relaxed);
         if (new_elapsed >= fade_total) {
             gain_current_linear_.store(fade_to, std::memory_order_release);
-            // Transition state machine.
+            // Transition state machine. Only from the state this block began
+            // in: a Stop pressed as a fade-in ends, or a GO as a fade-out ends,
+            // has already moved it on and must not be overwritten.
+            TransportState was = st;
             if (st == TransportState::FadingIn) {
-                transport_.store(TransportState::Playing, std::memory_order_release);
+                transport_.compare_exchange_strong(was, TransportState::Playing,
+                                                   std::memory_order_acq_rel);
             } else {  // FadingOut
+                // Before the transport: the sequencer reads them the other way.
                 fade_out_completed_.store(true, std::memory_order_release);
-                transport_.store(TransportState::Stopped, std::memory_order_release);
-                // If this fade was triggered by natural EOF/out-point,
-                // signal the sequencer so it can auto-advance.
-                if (fading_out_naturally_.exchange(false, std::memory_order_acq_rel)) {
-                    stopped_naturally_.store(true, std::memory_order_release);
+                if (transport_.compare_exchange_strong(was, TransportState::Stopped,
+                                                       std::memory_order_acq_rel)) {
+                    // If this fade was triggered by natural EOF/out-point,
+                    // signal the sequencer so it can auto-advance.
+                    if (fading_out_naturally_.exchange(false, std::memory_order_acq_rel)) {
+                        stopped_naturally_.store(true, std::memory_order_release);
+                    }
+                } else {
+                    fade_out_completed_.store(false, std::memory_order_release);
                 }
             }
         } else {

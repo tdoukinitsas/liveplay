@@ -309,6 +309,9 @@ export const useCartHotkeys = () => {
     if (playbackAction) {
       e.preventDefault();
       e.stopPropagation();
+      // A key held down repeats some thirty times a second. That suits moving
+      // the selection; it must not fire cue after cue.
+      if (e.repeat && playbackAction !== 'select-up' && playbackAction !== 'select-down') return;
       dispatchPlaybackAction(playbackAction);
       return;
     }
@@ -318,7 +321,7 @@ export const useCartHotkeys = () => {
     if (pinned !== null) {
       e.preventDefault();
       e.stopPropagation();
-      toggleCart(getCartItem(pinned));
+      if (!e.repeat) toggleCart(getCartItem(pinned));
       return;
     }
 
@@ -327,7 +330,7 @@ export const useCartHotkeys = () => {
     if (slotIndex >= 0) {
       e.preventDefault();
       e.stopPropagation();
-      triggerSlot(slotIndex);
+      if (!e.repeat) triggerSlot(slotIndex);
     }
   };
 

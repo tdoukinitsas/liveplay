@@ -109,6 +109,8 @@ const fmt = db => (Number.isFinite(db) ? `${db.toFixed(1)} dB` : String(db));
         duckingBehavior: { mode: 'duck-others', duckLevel: 0.1, duckFadeIn: 1.0, duckFadeOut: 1.0 } },
       { ...base, uuid: 'au-snap',   displayName: 'Ducker (legacy)',
         duckingBehavior: { mode: 'duck-others', duckLevel: 0.1 } },
+      { ...base, uuid: 'au-half',   displayName: 'Ducker to -6 dB',
+        duckingBehavior: { mode: 'duck-others', duckLevel: 0.5 } },
       { ...base, uuid: 'au-long',   displayName: 'Own fade 2 s', manualStopFade: 2.0 },
       { ...base, uuid: 'au-none',   displayName: 'No own fade',  manualStopFade: 0 },
     ],
@@ -206,6 +208,55 @@ const fmt = db => (Number.isFinite(db) ? `${db.toFixed(1)} dB` : String(db));
   const s = await duckRun('au-snap');
   ok('#78 control: without duck times (pre-2.6 item) it is down within 0.3 s',
      Math.abs(s.attack03 - (s.pre - 20)) < 2.5, fmt(s.attack03));
+
+  // ---- Ducks that overlap or outlive what they lowered ----------------------
+  // The bed used to stay at the duck level for good after each of these.
+  const bed = cueOf['au-bed'];
+  const play = uuid => post(`/api/project/items/${uuid}/play`);
+  const cut  = uuid => post(`/api/project/items/${uuid}/stop`, { fade_ms: 0 });
+  // Let the change land, then take the level over 0.4 s.
+  async function bedLevel() { await sleep(350); const t = Date.now(); await sleep(400); return levelBetween(bed, t, t + 400); }
+  const near = (got, want) => Math.abs(got - want) < 1.5;
+
+  await sleep(300); clearFrames();
+  await play('au-snap'); await sleep(200);
+  await play('au-bed');
+  let under = await bedLevel();
+  await cut('au-snap');
+  let back = await bedLevel();
+  await stopAllNow();
+  ok('duck: a cue started under a pad comes back when the pad ends', near(back, -6), `${fmt(under)} -> ${fmt(back)}`);
+
+  await sleep(300); clearFrames();
+  await play('au-bed'); await sleep(200);
+  await play('au-snap'); await play('au-half');
+  const both = await bedLevel();
+  await cut('au-snap');
+  const one = await bedLevel();
+  await cut('au-half');
+  back = await bedLevel();
+  await stopAllNow();
+  ok('duck: under two pads the lower level wins', near(both, -26), fmt(both));
+  ok('duck: when that one ends the other still holds', near(one, -12), fmt(one));
+  ok('duck: when both have ended the bed is back', near(back, -6), fmt(back));
+
+  await sleep(300); clearFrames();
+  await play('au-bed'); await sleep(200);
+  await play('au-snap'); await sleep(200);
+  await play('au-snap');
+  under = await bedLevel();
+  await cut('au-snap');
+  back = await bedLevel();
+  await stopAllNow();
+  ok('duck: a pad pressed twice ducks once and lets go once', near(under, -26) && near(back, -6), `${fmt(under)} -> ${fmt(back)}`);
+
+  await sleep(300); clearFrames();
+  await play('au-bed'); await play('au-snap'); await sleep(300);
+  await stopAllNow(); await sleep(300); clearFrames();
+  await play('au-bed');
+  back = await bedLevel();
+  await stopAllNow();
+  ok('duck: Stop All under a pad leaves nothing ducked', near(back, -6), fmt(back));
 
   // ---- #85 Stop All fade mode -----------------------------------------------
   async function stopAllRun() {

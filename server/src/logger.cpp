@@ -107,6 +107,19 @@ bool enable_windows_vt() {
 }
 #endif
 
+#if defined(_WIN32)
+} // namespace
+
+void Logger::disable_console_selection() {
+    HANDLE h = GetStdHandle(STD_INPUT_HANDLE);
+    DWORD mode = 0;
+    if (h == nullptr || h == INVALID_HANDLE_VALUE || !GetConsoleMode(h, &mode)) return;
+    SetConsoleMode(h, (mode & ~static_cast<DWORD>(ENABLE_QUICK_EDIT_MODE)) | ENABLE_EXTENDED_FLAGS);
+}
+
+namespace {
+#endif
+
 // Detect whether the destination stream is "color-capable".
 bool tty_supports_color() {
 #if defined(_WIN32)

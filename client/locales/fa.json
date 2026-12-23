@@ -212,7 +212,8 @@
     "autosave": "ذخیره خودکار",
     "unsavedChanges": "تغییرات ذخیره‌نشده",
     "creating": "در حال ایجاد پروژه…",
-    "loading": "در حال بارگذاری پروژه…"
+    "loading": "در حال بارگذاری پروژه…",
+    "saveFailed": "LivePlay نتوانست پروژه را ذخیره کند. تغییرات شما هنوز اینجا باز است."
   },
   "playlist": {
     "title": "لیست پخش",
@@ -743,7 +744,8 @@
     "statusCompleted": "تکمیل شد",
     "statusError": "خطا",
     "downloadError": "دانلود ناموفق بود. لطفاً دوباره تلاش کنید.",
-    "noProjectOpen": "ابتدا یک پروژه باز یا ایجاد کنید."
+    "noProjectOpen": "ابتدا یک پروژه باز یا ایجاد کنید.",
+    "localOnly": "وارد کردن از YouTube فقط زمانی کار می‌کند که سرور صدا روی همین رایانه اجرا شود."
   },
   "update": {
     "updateAvailable": "به‌روزرسانی موجود",
@@ -771,11 +773,13 @@
   "exportProgress": {
     "title": "در حال خروجی گرفتن از پروژه",
     "message": "در حال فشرده‌سازی",
-    "downloading": "در حال دانلود"
+    "downloading": "در حال دانلود",
+    "failed": "صدور پروژه ممکن نشد: {error}"
   },
   "importProgress": {
     "title": "در حال وارد کردن پروژه",
-    "message": "در حال استخراج"
+    "message": "در حال استخراج",
+    "failed": "وارد کردن پروژه ممکن نشد: {error}"
   },
   "midi": {
     "configTitle": "پیکربندی کنترلر MIDI",

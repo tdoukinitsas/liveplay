@@ -7,6 +7,9 @@ const availableLocalesData = ref<Array<{ code: string; name: string; direction: 
 // IPC on every invocation, which saturates the IPC channel and starves
 // other async work in the renderer (e.g. fetch body reads from the server).
 let _loadLocalesPromise: Promise<void> | null = null;
+// Choosing the language at startup is done once for the window, not by every
+// component that asks for a translation: each of those rebuilt the menu bar.
+let _startupLocaleChosen = false;
 const loadLocales = async (): Promise<void> => {
   if (!import.meta.client || !(window as any).electronAPI) return;
   if (_loadLocalesPromise) return _loadLocalesPromise;
@@ -96,7 +99,8 @@ export const useLocalization = () => {
   };
 
   // Load saved locale on mount, or detect system locale
-  if (import.meta.client) {
+  if (import.meta.client && !_startupLocaleChosen) {
+    _startupLocaleChosen = true;
     // Wait for locales to load before setting locale
     loadLocales().then(() => {
       const savedLocale = localStorage.getItem('liveplay-locale');
@@ -126,7 +130,7 @@ export const useLocalization = () => {
           console.warn('Failed to detect system locale:', error);
         });
       }
-    });
+    }).catch(() => { _startupLocaleChosen = false; });   // tried again on the next use
   }
 
   return {

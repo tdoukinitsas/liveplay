@@ -212,7 +212,8 @@
     "autosave": "Salvare automată",
     "unsavedChanges": "Modificări nesalvate",
     "creating": "Se creează proiectul…",
-    "loading": "Se încarcă proiectul…"
+    "loading": "Se încarcă proiectul…",
+    "saveFailed": "LivePlay nu a putut salva proiectul. Modificările dumneavoastră sunt încă deschise aici."
   },
   "playlist": {
     "title": "Listă de redare",
@@ -743,7 +744,8 @@
     "statusCompleted": "Finalizat",
     "statusError": "Eroare",
     "downloadError": "Descărcarea a eșuat. Încercați din nou.",
-    "noProjectOpen": "Deschideți sau creați mai întâi un proiect."
+    "noProjectOpen": "Deschideți sau creați mai întâi un proiect.",
+    "localOnly": "Importul din YouTube funcționează doar când serverul audio rulează pe acest calculator."
   },
   "update": {
     "updateAvailable": "Actualizare disponibilă",
@@ -771,11 +773,13 @@
   "exportProgress": {
     "title": "Se exportă proiectul",
     "message": "Se comprimă",
-    "downloading": "Se descarcă"
+    "downloading": "Se descarcă",
+    "failed": "Proiectul nu a putut fi exportat: {error}"
   },
   "importProgress": {
     "title": "Se importă proiectul",
-    "message": "Se extrage"
+    "message": "Se extrage",
+    "failed": "Proiectul nu a putut fi importat: {error}"
   },
   "midi": {
     "configTitle": "Configurarea controlerului MIDI",

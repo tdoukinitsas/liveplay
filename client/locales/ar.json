@@ -212,7 +212,8 @@
     "autosave": "حفظ تلقائي",
     "unsavedChanges": "تغييرات غير محفوظة",
     "creating": "جارٍ إنشاء المشروع…",
-    "loading": "جارٍ تحميل المشروع…"
+    "loading": "جارٍ تحميل المشروع…",
+    "saveFailed": "تعذّر على LivePlay حفظ المشروع. لا تزال تغييراتك مفتوحة هنا."
   },
   "playlist": {
     "title": "قائمة التشغيل",
@@ -743,7 +744,8 @@
     "statusCompleted": "اكتمل",
     "statusError": "خطأ",
     "downloadError": "فشل التنزيل. يُرجى المحاولة مرة أخرى.",
-    "noProjectOpen": "افتح مشروعًا أو أنشئ واحدًا أولًا."
+    "noProjectOpen": "افتح مشروعًا أو أنشئ واحدًا أولًا.",
+    "localOnly": "لا يعمل الاستيراد من YouTube إلا عندما يعمل خادم الصوت على هذا الحاسوب."
   },
   "update": {
     "updateAvailable": "تحديث متاح",
@@ -771,11 +773,13 @@
   "exportProgress": {
     "title": "تصدير المشروع",
     "message": "جارٍ الضغط",
-    "downloading": "جارٍ التنزيل"
+    "downloading": "جارٍ التنزيل",
+    "failed": "تعذّر تصدير المشروع: {error}"
   },
   "importProgress": {
     "title": "استيراد المشروع",
-    "message": "جارٍ الاستخراج"
+    "message": "جارٍ الاستخراج",
+    "failed": "تعذّر استيراد المشروع: {error}"
   },
   "midi": {
     "configTitle": "إعداد وحدة تحكم MIDI",

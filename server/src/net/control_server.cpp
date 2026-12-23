@@ -474,15 +474,36 @@ std::optional<long long> optional_fade_ms(const json& j) {
     return std::max<long long>(0, static_cast<long long>(it->get<double>()));
 }
 
+// Text that isn't valid UTF-8 (a file name on an old USB stick, say) is shown
+// with a replacement character. A strict dump throws, and one such name made
+// its whole folder unbrowsable.
+std::string dump_json(const json& body) {
+    return body.dump(-1, ' ', false, json::error_handler_t::replace);
+}
+
+long long own_pid() {
+#if defined(_WIN32)
+    return static_cast<long long>(::GetCurrentProcessId());
+#else
+    return static_cast<long long>(::getpid());
+#endif
+}
+
+bool is_loopback_ip(const std::string& ip) {
+    // IPv4 127.0.0.0/8 plus the usual IPv6 forms.
+    return ip == "::1" || ip == "0:0:0:0:0:0:0:1" || ip == "::ffff:127.0.0.1" ||
+           ip.rfind("127.", 0) == 0;
+}
+
 crow::response json_ok(const json& body) {
-    crow::response r{200, body.dump()};
+    crow::response r{200, dump_json(body)};
     r.add_header("Content-Type", "application/json");
     r.add_header("Access-Control-Allow-Origin", g_cors_allow_origin);
     return r;
 }
 
 crow::response json_err(int status, std::string_view message) {
-    crow::response r{status, json({{"error", message}}).dump()};
+    crow::response r{status, dump_json(json{{"error", message}})};
     r.add_header("Content-Type", "application/json");
     r.add_header("Access-Control-Allow-Origin", g_cors_allow_origin);
     return r;
@@ -601,6 +622,13 @@ static std::string item_playback_info(const std::string& item_uuid, core::Projec
                        liveplay::util::path_to_utf8(meta->file_path));
 }
 
+// The line break after a multipart body's last boundary is optional, and fetch
+// in Node 18 to 22 leaves it out. Crow refuses the upload without it.
+static const crow::request& with_final_line_break(const crow::request& req) {
+    if (!req.body.ends_with("\r\n")) const_cast<crow::request&>(req).body += "\r\n";
+    return req;
+}
+
 // ---------------------------------------------------------------------------
 // Zip helpers (.lpa = zip of a project folder)
 // ---------------------------------------------------------------------------
@@ -670,7 +698,14 @@ static bool zip_extract_to(const fs::path& src_zip, const fs::path& out_dir) {
             Logger::warn("zip_extract_to: skipping absolute entry '{}'", name);
             continue;
         }
-        if (name.find("..") != std::string::npos) {
+        // A whole component, not any two dots: "Wait for it...mp3" is a file.
+        bool climbs = false;
+        for (std::size_t at = 0; at <= name.size() && !climbs;) {
+            const auto end = std::min(name.find_first_of("/\\", at), name.size());
+            climbs = end - at == 2 && name.compare(at, 2, "..") == 0;
+            at = end + 1;
+        }
+        if (climbs) {
             Logger::warn("zip_extract_to: skipping suspicious entry '{}'", name);
             continue;
         }
@@ -1124,6 +1159,11 @@ bool ControlServer::start() {
         broadcast_doc_patch(patch);
     });
 
+    // Crow would otherwise take SIGINT and SIGTERM for itself, over the handlers
+    // in main.cpp, and only stop listening: Ctrl+C, or being asked to quit,
+    // left a server that played on with nothing able to reach it.
+    impl_->app.signal_clear();
+
     // Crow's SimpleApp::run() blocks; we shove it on a worker thread.
     impl_->app_thread = std::thread([this] {
         try {
@@ -1198,7 +1238,8 @@ void ControlServer::broadcast_loop() {
         // both project cues and the preview cue (which is engine-only, not in
         // state_.list_cues()).
         auto append_meter_for = [&](const audio::CueId& cue_id) {
-            auto* item = engine_.find_cue(cue_id);
+            // Shared: the cue may be deleted while we read it.
+            const auto item = engine_.find_cue_shared(cue_id);
             if (!item) return;
             const auto stats = item->stats();
             if (stats.transport == audio::TransportState::Stopped) return;
@@ -1331,7 +1372,7 @@ void ControlServer::broadcast_loop() {
         std::vector<std::string> cue_state_events;
         try {
             for (auto& cue : state_.list_cues()) {
-                auto* item = engine_.find_cue(cue.id);
+                const auto item = engine_.find_cue_shared(cue.id);
                 const auto current = item
                     ? item->stats().transport
                     : audio::TransportState::Stopped;
@@ -1344,6 +1385,11 @@ void ControlServer::broadcast_loop() {
                     evt["transport"]        = static_cast<int>(current);
                     evt["playhead_seconds"] = item ? item->stats().playhead_seconds : 0.0;
                     if (auto uuid = state_.cue_to_item_uuid(cue.id)) evt["item_uuid"] = *uuid;
+                    if (item && item->stop_requested() &&
+                        (current == audio::TransportState::FadingOut ||
+                         current == audio::TransportState::Stopped)) {
+                        evt["manual"] = true;
+                    }
                     cue_state_events.push_back(evt.dump());
                 }
             }
@@ -2295,8 +2341,14 @@ void ControlServer::install_routes() {
 
     // ---- Health ----
     CROW_ROUTE(app, "/api/health").methods(crow::HTTPMethod::Get)
-        ([] {
-            try { return json_ok(json({{"ok", true}, {"name", "liveplay-server"}})); }
+        ([](const crow::request& req) {
+            try {
+                json body{{"ok", true}, {"name", "liveplay-server"}};
+                // For the app on this machine, which starts and stops the
+                // server: after a crash it is back under a new PID.
+                if (is_loopback_ip(req.remote_ip_address)) body["pid"] = own_pid();
+                return json_ok(body);
+            }
             catch (...) { return json_err(500, "internal error"); }
         });
 
@@ -2309,13 +2361,7 @@ void ControlServer::install_routes() {
     CROW_ROUTE(app, "/api/whoami").methods(crow::HTTPMethod::Get)
         ([](const crow::request& req){
             const std::string ip = req.remote_ip_address;
-            // Loopback test covers IPv4 127.0.0.0/8 plus the usual IPv6 forms.
-            const bool is_local =
-                ip == "127.0.0.1" ||
-                ip == "::1" ||
-                ip == "0:0:0:0:0:0:0:1" ||
-                ip == "::ffff:127.0.0.1" ||
-                ip.rfind("127.", 0) == 0;
+            const bool is_local = is_loopback_ip(ip);
             return json_ok(json{{"clientIp", ip}, {"isLocal", is_local}});
         });
 
@@ -3255,10 +3301,11 @@ void ControlServer::install_routes() {
             try {
                 auto j = json::parse(req.body);
                 const std::string name = j.value("name", "");
-                const audio::ChannelCount ch = j.value("channels", (audio::ChannelCount)2);
+                // "channels" used to be honoured. A device now always opens at
+                // its own width, so older callers may send it to no effect.
                 const auto id = name.empty()
-                                  ? engine_.open_default_device(ch)
-                                  : engine_.open_device_by_name(name, ch);
+                                  ? engine_.open_default_device()
+                                  : engine_.open_device_by_name(name);
                 if (id.empty()) return json_err(400, "device open failed");
                 return json_ok(json({{"device_id", id.value}}));
             } catch (const std::exception& e) { return json_err(400, e.what()); }
@@ -4541,7 +4588,7 @@ void ControlServer::install_routes() {
                 if (req.body.size() > cfg_.max_upload_bytes) {
                     return json_err(413, "payload too large");
                 }
-                crow::multipart::message multipart{req};
+                crow::multipart::message multipart{with_final_line_break(req)};
                 const auto& parts = multipart.parts;
                 if (parts.empty()) return json_err(400, "no multipart parts");
 
@@ -5265,7 +5312,7 @@ void ControlServer::install_routes() {
                 const std::string ct = ct_it != req.headers.end() ? ct_it->second : "";
 
                 if (ct.find("multipart/") != std::string::npos) {
-                    crow::multipart::message mp{req};
+                    crow::multipart::message mp{with_final_line_break(req)};
                     std::string filename = "import.lpa";
                     const crow::multipart::part* file_part = nullptr;
                     for (const auto& part : mp.parts) {

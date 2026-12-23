@@ -157,11 +157,17 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
             -DVCPKG_TARGET_TRIPLET=${{ matrix.triplet }} \
+            -DLIVEPLAY_BUILD_TESTS=ON \
             ${{ matrix.cmake_args }}
 
       - name: CMake build
         working-directory: server
         run: cmake --build build --config Release -j
+
+      # None of these need a sound card. The Intel build runs under Rosetta.
+      - name: Unit tests
+        working-directory: server
+        run: ctest --test-dir build -C Release --output-on-failure --parallel 4
 
       # ------------------------------------------------------------------
       # Smoke test — the banner should print without crashing.
@@ -171,6 +177,25 @@ jobs:
         if: runner.os != 'Windows'
         working-directory: server
         run: ./build/liveplay-server --help
+
+      # Outputs on their own channels (#107), and outputs that are unplugged and
+      # come back, on silent PulseAudio outputs the tests make themselves.
+      - name: Node for the output tests
+        if: runner.os == 'Linux'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Output tests
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y --no-install-recommends pulseaudio pulseaudio-utils
+          export XDG_RUNTIME_DIR="$(mktemp -d)"
+          pulseaudio -D --exit-idle-time=-1 -n -L module-native-protocol-unix \
+            -L "module-null-sink sink_name=dflt"
+          exe="$PWD/server/build/liveplay-server"
+          node server/tests/e2e/multichannel-e2e.js 4710 '' "$exe"
+          node server/tests/e2e/device-return-e2e.js 4720 "$exe"
 
       # Arch, minimum-OS and newer-libc++-import checks (issue #81).
       - name: Verify macOS binary

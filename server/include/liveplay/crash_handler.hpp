@@ -39,10 +39,14 @@ void prune_crash_logs(const std::string& dir, std::size_t keep);
 
 // Tell the crash handler where the server executable lives and what arguments
 // it was started with (so it can relaunch after a crash). Call once after
-// argument parsing. `restart_args` should be the original argv[1..] joined by
-// spaces (so the new instance inherits the same port / bind settings).
+// argument parsing. `restart_args` should be the original argv[1..], each
+// quoted for the command line it goes back through, joined by spaces (so the
+// new instance inherits the same port / bind settings).
 void set_crash_exe_info(const std::string& exe_path,
                         const std::string& restart_args);
+
+// `s` as one word of a POSIX shell command.
+std::string shell_quote(const std::string& s);
 
 // Where the crash-resume record is written. Defaults to .crash-resume.json
 // beside the executable; main() points it at the server data directory, since

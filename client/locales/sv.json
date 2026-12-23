@@ -212,7 +212,8 @@
     "autosave": "Autospara",
     "unsavedChanges": "Osparade ändringar",
     "creating": "Skapar projekt…",
-    "loading": "Läser in projekt…"
+    "loading": "Läser in projekt…",
+    "saveFailed": "LivePlay kunde inte spara projektet. Dina ändringar är fortfarande öppna här."
   },
   "playlist": {
     "title": "Spellista",
@@ -743,7 +744,8 @@
     "statusCompleted": "Klar",
     "statusError": "Fel",
     "downloadError": "Nedladdningen misslyckades. Försök igen.",
-    "noProjectOpen": "Öppna eller skapa ett projekt först."
+    "noProjectOpen": "Öppna eller skapa ett projekt först.",
+    "localOnly": "YouTube-import fungerar bara när ljudservern körs på den här datorn."
   },
   "update": {
     "updateAvailable": "Uppdatering tillgänglig",
@@ -771,11 +773,13 @@
   "exportProgress": {
     "title": "Exporterar projekt",
     "message": "Komprimerar",
-    "downloading": "Laddar ner"
+    "downloading": "Laddar ner",
+    "failed": "Projektet kunde inte exporteras: {error}"
   },
   "importProgress": {
     "title": "Importerar projekt",
-    "message": "Packar upp"
+    "message": "Packar upp",
+    "failed": "Projektet kunde inte importeras: {error}"
   },
   "midi": {
     "configTitle": "Inställningar för MIDI-kontroller",

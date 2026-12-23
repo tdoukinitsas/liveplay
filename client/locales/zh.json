@@ -212,7 +212,8 @@
     "autosave": "自动保存",
     "unsavedChanges": "未保存的更改",
     "creating": "正在创建项目…",
-    "loading": "正在加载项目…"
+    "loading": "正在加载项目…",
+    "saveFailed": "LivePlay 无法保存项目。您的更改仍在此处打开。"
   },
   "playlist": {
     "title": "播放列表",
@@ -743,7 +744,8 @@
     "statusCompleted": "已完成",
     "statusError": "错误",
     "downloadError": "下载失败。请重试。",
-    "noProjectOpen": "请先打开或创建一个项目。"
+    "noProjectOpen": "请先打开或创建一个项目。",
+    "localOnly": "只有音频服务器在此计算机上运行时，才能从 YouTube 导入。"
   },
   "update": {
     "updateAvailable": "有可用更新",
@@ -771,11 +773,13 @@
   "exportProgress": {
     "title": "正在导出项目",
     "message": "正在压缩",
-    "downloading": "正在下载"
+    "downloading": "正在下载",
+    "failed": "无法导出项目：{error}"
   },
   "importProgress": {
     "title": "正在导入项目",
-    "message": "正在解压"
+    "message": "正在解压",
+    "failed": "无法导入项目：{error}"
   },
   "midi": {
     "configTitle": "MIDI 控制器配置",

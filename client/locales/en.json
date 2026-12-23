@@ -212,7 +212,8 @@
     "autosave": "Autosave",
     "unsavedChanges": "Unsaved Changes",
     "creating": "Creating project…",
-    "loading": "Loading project…"
+    "loading": "Loading project…",
+    "saveFailed": "LivePlay could not save the project. Your changes are still open here."
   },
   "playlist": {
     "title": "Playlist",
@@ -743,7 +744,8 @@
     "statusCompleted": "Completed",
     "statusError": "Error",
     "downloadError": "Download failed. Please try again.",
-    "noProjectOpen": "Open or create a project first."
+    "noProjectOpen": "Open or create a project first.",
+    "localOnly": "YouTube import works only when the audio server runs on this computer."
   },
   "update": {
     "updateAvailable": "Update Available",
@@ -771,11 +773,13 @@
   "exportProgress": {
     "title": "Exporting Project",
     "message": "Compressing",
-    "downloading": "Downloading"
+    "downloading": "Downloading",
+    "failed": "The project could not be exported: {error}"
   },
   "importProgress": {
     "title": "Importing Project",
-    "message": "Extracting"
+    "message": "Extracting",
+    "failed": "The project could not be imported: {error}"
   },
   "midi": {
     "configTitle": "MIDI Controller Configuration",

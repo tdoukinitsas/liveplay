@@ -60,6 +60,14 @@ These take only a port, or start a server of their own: `media-import-e2e.js <po
 | `device-match-e2e.js` | Device identity; `<port>`, saves/restores output map |
 | `transport-fixes-e2e.js` | Transport, manual fades, preview and CORS; `<port>`, creates signals |
 | `loop-xfade-e2e.js` | Loop crossfade; `<port>`, creates signals |
+| `multichannel-e2e.js` | Every output of a multichannel device plays on its own channel and no other (#107), read off the device itself; `<port> [device name] [serverExe]`; owns its server |
+| `device-return-e2e.js` | An output that is unplugged and comes back: the other outputs and the cues carry on, it plays again on its own channels, and the server still shuts down cleanly; `<port> [serverExe]`; Linux, owns its server |
+
+On Windows, `multichannel-e2e.js` records the device by WASAPI loopback and needs `liveplay-loopback-levels`, which is built with `-DLIVEPLAY_BUILD_TESTS=ON`. It defaults to the 16-channel device of VB-Audio's Virtual Cable. In Windows' sound settings, set that device to 16 channels at 48 kHz. Play nothing else on it during the run. It skips when the device is absent or narrower than four channels.
+
+On Linux it makes its own silent outputs (`pulse.js`), so it needs no hardware. It needs `pactl` and `parec` (the `pulseaudio-utils` package) and a running PulseAudio or PipeWire. `device-return-e2e.js` works the same way and is Linux only.
+
+PulseAudio takes 64 connections at most, and each open output uses one. Past that, servers fall back to plain ALSA and see other device names. Running every suite at once can reach the limit; with no sound service running it doesn't apply.
 
 These scripts generally assume an unauthenticated test server unless they explicitly manage authentication.
 
