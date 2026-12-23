@@ -416,9 +416,10 @@
       "request": null,
       "response": {
         "enabled": true,
-        "authRequired": true
+        "authRequired": true,
+        "needsAccounts": false
       },
-      "notes": "What the sign-in page asks before it holds a credential. There is no PIN and no pairing: on the venue network a browser gets in like any client (with accounts off, without signing in; with accounts on, by signing in). authRequired says whether accounts are on.",
+      "notes": "What the sign-in page asks before it holds a credential. authRequired says whether accounts are on. needsAccounts is true when accounts are off and the request comes from another device: phone remote works only with accounts, so the page says to set one up.",
       "errors": [],
       "sourceLine": 2941
     },
@@ -442,9 +443,9 @@
         "port": 4480,
         "bind": "0.0.0.0",
         "servesUi": true,
-        "authRequired": false
+        "authRequired": true
       },
-      "notes": "Only this machine (a loopback peer with a loopback Host and no forwarding headers) may manage phone remote while accounts are off; with accounts on, an administrator. A browser let in by phone remote never may. authRequired mirrors whether accounts are on.",
+      "notes": "Only this machine (a loopback peer with a loopback Host and no forwarding headers) may manage phone remote while accounts are off; with accounts on, an administrator. A browser let in by phone remote never may. authRequired mirrors whether accounts are on; phones get in only then.",
       "errors": [
         [
           "403",
@@ -468,7 +469,7 @@
           "boolean",
           "No",
           "false",
-          "Turn remote access on or off. Off closes the sockets of browsers it let in."
+          "Turn remote access on or off. Needs accounts to turn on. Off closes the sockets of browsers it let in."
         ],
         [
           "allowedHosts",
@@ -490,9 +491,9 @@
         "port": 4480,
         "bind": "0.0.0.0",
         "servesUi": true,
-        "authRequired": false
+        "authRequired": true
       },
-      "notes": "Only this machine (a loopback peer with a loopback Host and no forwarding headers) may manage phone remote while accounts are off; with accounts on, an administrator. A browser let in by phone remote never may. Every field is validated before anything changes. While remote access is on, any request whose Host is not an IP literal, localhost, this machine's name or an allowed host is refused with 403. While accounts are off, a web page on another device may run the show but gets 403 on the Server tier and the filesystem (the routes an API token may not reach). Broadcasts remote_changed.",
+      "notes": "Only this machine (a loopback peer with a loopback Host and no forwarding headers) may manage phone remote while accounts are off; with accounts on, an administrator. A browser let in by phone remote never may. Every field is validated before anything changes. While remote access is on, any request whose Host is not an IP literal, localhost, this machine's name or an allowed host is refused with 403. Phones sign in with an account, so it cannot be turned on while accounts are off; if they are turned off later, a web page on another device gets 403 on everything but the public routes and the renderer's files, and its socket is closed. Broadcasts remote_changed.",
       "errors": [
         [
           "403",
@@ -525,6 +526,10 @@
         [
           "500",
           "could not write remote-access.json"
+        ],
+        [
+          "409",
+          "phone remote needs accounts: set up an account first"
         ]
       ],
       "sourceLine": 2976

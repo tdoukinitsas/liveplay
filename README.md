@@ -93,10 +93,11 @@ These interfaces carry control and state, not streamed audio. The server uses pl
 
 A phone or tablet can run the show from its browser, with no app to install. Phone remote is **off** until it is switched on, on the show computer, under **Settings → Phone Remote**:
 
-1. Switch on **Allow phones and tablets to control this show**. The server must listen on the network (not `127.0.0.1` only).
-2. On the phone, scan the QR code or open the address shown (port 4480, same network).
+1. Set up an account under **Settings → Accounts**, if there is none yet. Phones sign in with it.
+2. Switch on **Allow phones and tablets to control this show**. The server must listen on the network (not `127.0.0.1` only).
+3. On the phone, scan the QR code or open the address shown (port 4480, same network), and sign in.
 
-There is no PIN. Without accounts, **anyone on the same network** who opens the address can run the show. They cannot change server settings, accounts or files, and switching phone remote off disconnects them at once. To make each phone sign in, set up accounts under **Settings → Accounts**. While phone remote is on, the server answers only to its IP addresses, its own machine names and the hosts you allow, which shuts out DNS rebinding.
+Phone remote **only works with accounts**. It cannot be switched on without them, and if accounts are switched off later, phones are disconnected and told to set one up. Switching phone remote off disconnects phones at once. This applies to browsers on other devices; the desktop app, Companion and scripts on the network keep working without an account while accounts are off. While phone remote is on, the server answers only to its IP addresses, its own machine names and the hosts you allow, which shuts out DNS rebinding.
 
 On a phone the window shows one pane at a time, with GO and Stop at the bottom and tabs to switch between the playlist, cart and mixer. The phone's mixer lists each bus as a row with a fader across the screen's width; Preview and Master stay pinned at the bottom. Drag a fader sideways to move it (a vertical swipe scrolls the list instead), or tap the level for ±½, ±1 and ±3 dB steps and 0 dB. In Show Mode the phone's mixer offers only levels, MUTE and PFL; outside Show Mode the level menu also has balance and the way into the channel. Each device keeps its own Show Mode unless **Follow the show's Show Mode** is ticked under Appearance. The page can be added to the home screen. Behind a reverse proxy, add its host name under **Behind a Reverse Proxy → Extra host names**.
 
