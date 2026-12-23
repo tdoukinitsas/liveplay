@@ -100,8 +100,12 @@ static void test_persistence() {
     check("…hosts and tunnel kept", old.allowed_hosts() == std::vector<std::string>{"proxy.example"} &&
           old.tunnel_host() == "show.example.org");
     old.set_enabled(true);   // any save
-    std::ifstream in{file};
-    const std::string text{std::istreambuf_iterator<char>(in), {}};
+    std::string text;
+    {
+        // Closed again before the folder goes: Windows won't delete an open file.
+        std::ifstream in{file};
+        text.assign(std::istreambuf_iterator<char>(in), {});
+    }
     check("…and the next save drops the PIN and the devices",
           text.find("123456") == std::string::npos && text.find("devices") == std::string::npos &&
           text.find("trustProxy") == std::string::npos);
