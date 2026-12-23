@@ -223,8 +223,8 @@ struct ControlServer::Impl {
         bool          auth_rejected = false;
         bool          close_requested = false;
         // Phone remote: how this socket got in, checked on every tick so
-        // switching phone remote off closes it. remote_browser: a web page on
-        // another device, admitted because phone remote was on.
+        // switching phone remote (or accounts) off closes it. remote_browser:
+        // a web page on another device, signed in while phone remote was on.
         bool          remote_browser = false;
 
         // ---- User tier, persistent half (U4) ------------------------------
@@ -249,8 +249,6 @@ struct ControlServer::Impl {
     struct WebSocketAuth {
         core::UserStore::Principal principal;
         std::string credential;
-        // No account (accounts off): nobody to be, so no principal.
-        bool        has_principal = true;
         bool        remote_browser = false;
     };
     std::unordered_map<crow::websocket::connection*, ClientSession> ws_clients;
@@ -267,7 +265,7 @@ struct ControlServer::Impl {
         if (it == ws_clients.end()) return false;
         auto& s = it->second;
         if (s.auth_rejected) return false;
-        if (s.remote_browser && !remote.enabled()) {
+        if (s.remote_browser && !(remote.enabled() && users.auth_required())) {
             s.auth_rejected = true;
             return false;
         }
@@ -1150,20 +1148,16 @@ void AuthGuard::before_handle(crow::request& req, crow::response& res, context& 
     // and ctx stays anonymous. main.cpp says so at boot.
     //
     // One exception, phone remote: a web page on another device while phone
-    // remote is on. It runs the show; it does not browse the disk, manage
-    // accounts or tokens, or change the server — the same line an API token
-    // stops at, plus the Server tier that is otherwise open while accounts
-    // are off.
+    // remote is on. Phones only get in with an account, so without accounts
+    // it is refused everything but the public routes and the renderer's
+    // files, which let the page say why.
     if (!users->auth_required()) {
         if (!remote_on || !remote_gate_applies(req)) return;
-        if (need == Access::Admin || api_token_forbidden(req.url)) {
-            Logger::warn("{} {} refused from {}: a browser on the network may not reach "
-                         "this while accounts are off",
-                         crow::method_name(req.method), req.url, req.remote_ip_address);
-            res = json_err(403, "a phone or tablet can run the show, but cannot change "
-                                "server settings, manage accounts or access files");
-            res.end();
-        }
+        Logger::warn("{} {} refused from {}: phone remote needs accounts, and they are off",
+                     crow::method_name(req.method), req.url, req.remote_ip_address);
+        res = json_err(403, "phone remote needs accounts: set up an account on the "
+                            "LivePlay computer first");
+        res.end();
         return;
     }
 
@@ -1263,7 +1257,7 @@ ControlServer::ControlServer(audio::AudioEngine& engine,
     guard.remote        = &impl_->remote;
     guard.machine_names = impl_->machine_names;
     if (impl_->remote.enabled())
-        Logger::info("Phone remote is ON: browsers on the network can run the show{}",
+        Logger::info("Phone remote is ON: browsers on the network can sign in and run the show{}",
                      cfg_.web_root.empty() ? " (no --web-root, so no UI is served)" : "");
 }
 
@@ -2896,10 +2890,15 @@ void ControlServer::install_routes() {
     };
 
     CROW_ROUTE(app, "/api/remote/status").methods(crow::HTTPMethod::Get)
-        ([this]{
+        ([this](const crow::request& req){
+            const bool accounts = users_.auth_required();
             return json_ok(json{
-                {"enabled",      impl_->remote.enabled()},
-                {"authRequired", users_.auth_required()},
+                {"enabled",       impl_->remote.enabled()},
+                {"authRequired",  accounts},
+                // A phone gets in only with an account. The page asks this
+                // rather than working it out: a browser on this computer is
+                // not a phone, and only the server can tell.
+                {"needsAccounts", !accounts && !request_is_local(req)},
             });
         });
 
@@ -2936,6 +2935,11 @@ void ControlServer::install_routes() {
                 }
                 hosts = std::move(list);
             }
+
+            // Phones sign in, so there have to be accounts to sign in with.
+            // Switching off always works.
+            if (enabled && *enabled && !users_.auth_required())
+                return json_err(409, "phone remote needs accounts: set up an account first");
 
             using R = core::RemoteAccess::Result;
             R r = R::Ok;
@@ -6290,13 +6294,12 @@ void ControlServer::install_routes() {
           }
 
           if (!users_.auth_required()) {   // the open posture
-              // A web page on another device, let in because phone remote is
-              // on: tied to that, so switching it off closes the socket.
-              if (remote_on && core::is_web_origin(origin) && !request_is_local(req)) {
-                  auto* pass = new Impl::WebSocketAuth{};
-                  pass->has_principal  = false;
-                  pass->remote_browser = true;
-                  *userdata = pass;   // after every refusal: see the note below
+              // …which phone remote does not share: a web page on another
+              // device needs an account (see AuthGuard).
+              if (remote_on && remote_gate_applies(req)) {
+                  Logger::warn("WS upgrade refused from {}: phone remote needs accounts, "
+                               "and they are off", req.remote_ip_address);
+                  res = crow::response{403};
               }
               return;
           }
@@ -6337,8 +6340,10 @@ void ControlServer::install_routes() {
           // the `if (res) { ...; return; }`), so an allocation on a path that
           // then refuses would leak on every rejected handshake. With
           // authentication off that path returns early, after its own
-          // refusals, with userdata null (anonymous) or a phone remote pass.
+          // refusals, with userdata null (anonymous).
           auto* pass = new Impl::WebSocketAuth{*principal, qp};
+          // Tied to phone remote: switching it off closes the socket.
+          pass->remote_browser = remote_on && remote_gate_applies(req);
           *userdata = pass;
       })
       .onopen([this](crow::websocket::connection& conn) {
@@ -6348,7 +6353,7 @@ void ControlServer::install_routes() {
           std::unique_ptr<Impl::WebSocketAuth> auth{
               static_cast<Impl::WebSocketAuth*>(conn.userdata())};
           conn.userdata(nullptr);
-          const auto* principal = (auth && auth->has_principal) ? &auth->principal : nullptr;
+          const auto* principal = auth ? &auth->principal : nullptr;
 
           // Read before ws_mutex is taken: this can touch the disk, and the
           // broadcast loop wants that mutex sixty times a second.

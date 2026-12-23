@@ -1,6 +1,5 @@
-// Phone remote: the server hands its UI to browsers on the network. There is
-// no PIN: on the venue network a phone gets in like any client of the open
-// posture, and with accounts on it signs in like the desktop app.
+// Phone remote: the server hands its UI to browsers on the network, which
+// sign in with an account. Without accounts no phone gets in.
 //
 // What this pins:
 //   • OFF BY DEFAULT. No UI is served, and nothing about the existing posture
@@ -10,11 +9,12 @@
 //     X-Forwarded-* header) is not "this machine". No PIN in them.
 //   • While on: the UI is served with a history fallback and no path escape;
 //     a foreign Host is refused on REST and on the socket (DNS rebinding).
-//   • Accounts off: a phone runs the show without signing in, but stays out
-//     of the Server tier and the filesystem, and cannot make an account.
-//     Switching phone remote off closes its socket.
-//   • Accounts on: a phone signs in and runs the show (sign-in throttling is
-//     auth-e2e.js's).
+//   • It cannot be switched on without accounts. A phone signs in and runs the
+//     show (sign-in throttling is auth-e2e.js's). Switching phone remote off
+//     closes its socket and not the desk's.
+//   • Accounts switched off later: a phone gets the page and the public routes,
+//     no control, no socket, no account of its own making; an open socket
+//     closes. Clients that are not browsers keep the open posture.
 //   • The old pairing routes are gone; a file from the PIN version loads
 //     without its PIN. State survives a restart.
 //
@@ -184,10 +184,21 @@ const close = c => { try { c && c.ws && c.ws.close(); } catch { /* gone */ } };
     r = await raw('/api/remote', { Host: 'evil.example' });
     ok('a foreign Host may not read the settings (rebinding)', r.status === 403, `status ${r.status}`);
     r = await req('/api/remote', { method: 'PATCH', body: { enabled: true } });
-    ok('this machine switches it on', r.status === 200 && r.body.enabled === true);
+    ok('without accounts it cannot be switched on', r.status === 409, `status ${r.status}`);
+    r = await req('/api/remote');
+    ok('…and stays off', r.body.enabled === false && r.body.authRequired === false, JSON.stringify(r.body));
+    const ADMIN = { name: 'stage-admin', password: 'correct horse battery' };
+    r = await req('/api/users', { method: 'POST', body: ADMIN });
+    ok('this machine makes the first account (accounts on)', r.status === 200, `status ${r.status}`);
+    r = await req('/api/auth/login', { method: 'POST', body: ADMIN });
+    ok('the desk signs in', r.status === 200 && !!r.body.token, `status ${r.status}`);
+    const deskToken = r.body.token;
+    const patch = body => req('/api/remote', { method: 'PATCH', token: deskToken, body });
+    r = await patch({ enabled: true });
+    ok('with accounts it switches on', r.status === 200 && r.body.enabled === true, `status ${r.status}`);
     ok('no PIN, no devices in the settings',
-       !('pin' in r.body) && !('devices' in r.body) && r.body.authRequired === false, JSON.stringify(r.body));
-    r = await req('/api/remote', { method: 'PATCH', body: { allowedHosts: 'x' } });
+       !('pin' in r.body) && !('devices' in r.body) && r.body.authRequired === true, JSON.stringify(r.body));
+    r = await patch({ allowedHosts: 'x' });
     ok('a bad value is refused', r.status === 400);
 
     // ---- UI + Host allow-list -------------------------------------------
@@ -238,57 +249,10 @@ const close = c => { try { c && c.ws && c.ws.close(); } catch { /* gone */ } };
     ok('on: foreign Host refused on the socket', !evilWs.opened && evilWs.status === 403, `${evilWs.status}`);
     close(evilWs);
 
-    // ---- a phone on the Wi-Fi, accounts off ---------------------------------
+    // ---- a phone signs in -----------------------------------------------------
     r = await req('/api/remote/status', { headers: PHONE });
-    ok('a phone is told it is on and accounts are off',
-       r.body.enabled === true && r.body.authRequired === false &&
-       !('pairingRequired' in r.body) && !('pinLength' in r.body), JSON.stringify(r.body));
-    r = await req('/api/transport/stop_all', { method: 'POST', headers: PHONE });
-    ok('a phone controls without pairing', r.status === 200, `status ${r.status}`);
-    let phoneWs = await connect({ headers: PHONE });
-    ok('a phone opens a socket', phoneWs.opened, `${phoneWs.status}`);
-    r = await req('/api/server/config', { method: 'PATCH', headers: PHONE, body: {} });
-    ok('a phone cannot change the server', r.status === 403, `status ${r.status}`);
-    r = await req('/api/fs/mkdir', { method: 'POST', headers: PHONE, body: { path: '/tmp/x' } });
-    ok('a phone cannot touch files', r.status === 403, `status ${r.status}`);
-    r = await req('/api/remote', { headers: PHONE });
-    ok('a phone cannot read the phone remote settings', r.status === 403, `status ${r.status}`);
-    r = await req('/api/users', { method: 'POST', headers: PHONE,
-                                  body: { name: 'phone', password: 'phone-password-1' } });
-    ok('a phone cannot make an account', r.status === 403, `status ${r.status}`);
-    r = await req('/api/transport/stop_all', { method: 'POST' });
-    ok('a client without a web Origin (Companion) is unaffected', r.status === 200);
-    const native = await connect();
-    ok('…and still opens a socket', native.opened);
-
-    // ---- the old pairing routes are gone ----------------------------------
-    for (const p of ['/api/remote/pair', '/api/remote/redeem', '/api/remote/handover']) {
-      r = await req(p, { method: 'POST', body: { pin: '123456' } });
-      ok(`gone: POST ${p}`, r.status === 404 || r.status === 405, `status ${r.status}`);
-    }
-    r = await req('/api/remote/devices', { method: 'DELETE' });
-    ok('gone: DELETE /api/remote/devices', r.status === 404 || r.status === 405, `status ${r.status}`);
-
-    // ---- switching off closes the phone, not the desk ------------------------
-    r = await req('/api/remote', { method: 'PATCH', body: { enabled: false } });
-    ok('switched off', r.status === 200 && r.body.enabled === false);
-    ok('switching off closes the phone\'s socket', await waitClosed(phoneWs));
-    ok('…but not the desk\'s (no web Origin)', native.ws.readyState === WebSocket.OPEN);
-    close(native);
-    r = await req('/');
-    ok('switching off stops serving the UI', r.status === 404);
-    await req('/api/remote', { method: 'PATCH', body: { enabled: true } });
-
-    // ---- a phone on the Wi-Fi, accounts on -----------------------------------
-    const ADMIN = { name: 'stage-admin', password: 'correct horse battery' };
-    r = await req('/api/users', { method: 'POST', body: ADMIN });
-    ok('this machine makes the first account (accounts on)', r.status === 200, `status ${r.status}`);
-    r = await req('/api/auth/login', { method: 'POST', body: ADMIN });
-    ok('the desk signs in', r.status === 200 && !!r.body.token, `status ${r.status}`);
-    const deskToken = r.body.token;
-    r = await req('/api/remote/status', { headers: PHONE });
-    ok('a phone is told accounts are on', r.body.enabled === true && r.body.authRequired === true,
-       JSON.stringify(r.body));
+    ok('a phone is told accounts are on',
+       r.body.enabled === true && r.body.authRequired === true && r.body.needsAccounts === false, JSON.stringify(r.body));
     r = await req('/api/transport/stop_all', { method: 'POST', headers: PHONE });
     ok('a phone must sign in', r.status === 401, `status ${r.status}`);
     const anonWs = await connect({ headers: PHONE });
@@ -299,12 +263,57 @@ const close = c => { try { c && c.ws && c.ws.close(); } catch { /* gone */ } };
     const phoneToken = r.body.token;
     r = await req('/api/transport/stop_all', { method: 'POST', headers: PHONE, token: phoneToken });
     ok('a signed-in phone controls', r.status === 200, `status ${r.status}`);
-    phoneWs = await connect({ token: phoneToken, headers: PHONE });
+    let phoneWs = await connect({ token: phoneToken, headers: PHONE });
     ok('a signed-in phone opens a socket', phoneWs.opened, `${phoneWs.status}`);
-    close(phoneWs);
+    const native = await connect({ token: deskToken });
+    ok('so does the desk', native.opened, `${native.status}`);
+
+    // ---- the old pairing routes are gone ----------------------------------
+    for (const p of ['/api/remote/pair', '/api/remote/redeem', '/api/remote/handover']) {
+      r = await req(p, { method: 'POST', token: deskToken, body: { pin: '123456' } });
+      ok(`gone: POST ${p}`, r.status === 404 || r.status === 405, `status ${r.status}`);
+    }
+    r = await req('/api/remote/devices', { method: 'DELETE', token: deskToken });
+    ok('gone: DELETE /api/remote/devices', r.status === 404 || r.status === 405, `status ${r.status}`);
+
+    // ---- switching off closes the phone, not the desk ------------------------
+    r = await patch({ enabled: false });
+    ok('switched off', r.status === 200 && r.body.enabled === false);
+    ok('switching off closes the phone\'s socket', await waitClosed(phoneWs));
+    ok('…but not the desk\'s (no web Origin)', native.ws.readyState === WebSocket.OPEN);
+    close(native);
+    r = await req('/');
+    ok('switching off stops serving the UI', r.status === 404);
+    await patch({ enabled: true });
+    phoneWs = await connect({ token: phoneToken, headers: PHONE });
+    ok('back on, the phone reconnects', phoneWs.opened, `${phoneWs.status}`);
+
+    // ---- accounts switched off while phone remote is on -----------------------
     r = await req('/api/auth/required', { method: 'PATCH', token: deskToken,
                                           body: { required: false, password: ADMIN.password } });
     ok('accounts switched off', r.status === 200 && r.body.authRequired === false, `status ${r.status}`);
+    ok('…closes the phone\'s socket', await waitClosed(phoneWs));
+    r = await req('/', { headers: PHONE });
+    ok('no accounts: the page still loads (to say why)', r.status === 200, `status ${r.status}`);
+    r = await req('/api/remote/status', { headers: PHONE });
+    ok('no accounts: a phone is told so', r.body.needsAccounts === true, JSON.stringify(r.body));
+    r = await req('/api/remote/status');
+    ok('no accounts: this machine is not a phone', r.body.needsAccounts === false, JSON.stringify(r.body));
+    r = await req('/api/transport/stop_all', { method: 'POST', headers: PHONE, token: phoneToken });
+    ok('no accounts: a phone does not control', r.status === 403, `status ${r.status}`);
+    const lockedWs = await connect({ headers: PHONE });
+    ok('no accounts: no socket for a phone', !lockedWs.opened && lockedWs.status === 403, `${lockedWs.status}`);
+    close(lockedWs);
+    r = await req('/api/users', { method: 'POST', headers: PHONE,
+                                  body: { name: 'phone', password: 'phone-password-1' } });
+    ok('no accounts: a phone cannot make one', r.status === 403, `status ${r.status}`);
+    r = await req('/api/transport/stop_all', { method: 'POST' });
+    ok('a client without a web Origin (Companion) is unaffected', r.status === 200);
+    const companion = await connect();
+    ok('…and still opens a socket', companion.opened);
+    close(companion);
+    r = await req('/api/remote', { method: 'PATCH', body: { enabled: true } });
+    ok('no accounts: it cannot be switched on again', r.status === 409, `status ${r.status}`);
 
     // ---- restart ------------------------------------------------------------
     await req('/api/remote', { method: 'PATCH', body: { allowedHosts: ['show.example.org'] } });
@@ -327,7 +336,7 @@ const close = c => { try { c && c.ws && c.ws.close(); } catch { /* gone */ } };
        r.body.enabled === true && !('pin' in r.body) && !('devices' in r.body), JSON.stringify(r.body));
     r = await req('/api/transport/stop_all', { method: 'POST', headers: PHONE,
                                               token: 'lpd1_ab12.whatever' });
-    ok('…and a phone gets in without its old token', r.status === 200, `status ${r.status}`);
+    ok('…and a phone needs an account, whatever its old token', r.status === 403, `status ${r.status}`);
     await req('/api/remote', { method: 'PATCH', body: { enabled: false } });
   } finally {
     await stop();

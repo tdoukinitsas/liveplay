@@ -8,12 +8,11 @@
 // The model, in one paragraph. Remote access is OFF until somebody at this
 // machine (or an administrator) turns it on. While it is off, a browser that
 // is not on this machine gets nothing but the sign-in page's public routes.
-// While it is on, a browser on the venue network may drive the rig the way a
-// client on the network always could — with accounts off, without signing in;
-// with accounts on, after signing in. The Host allow-list (below) still keeps
-// out pages that reach the server through a name it does not answer to (DNS
-// rebinding), and a browser on the network never reaches the administrator's
-// routes while accounts are off.
+// While it is on, a browser on the venue network may sign in with an account
+// and drive the rig. It works only with accounts: it cannot be switched on
+// without them, and once they are switched off a phone gets the page, which
+// says so, and nothing else. The Host allow-list (below) keeps out pages that
+// reach the server through a name it does not answer to (DNS rebinding).
 //
 // What it is not: a perimeter for clients that are not browsers. Companion,
 // scripts and the desktop app keep the posture the server already has (open
