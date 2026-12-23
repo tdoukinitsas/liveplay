@@ -16,6 +16,7 @@ if (process.platform !== 'darwin') {
 }
 
 const projectRoot = path.join(__dirname, '..');
+const { version } = require('../package.json');
 const serverBinaryPath = path.join(projectRoot, 'server', 'build', 'liveplay-server');
 const serverIconPath = path.join(projectRoot, 'client', 'assets', 'icons', '4092w', 'liveplay-server4092w.png');
 const appBundlePath = path.join(projectRoot, 'server', 'build', 'LivePlay Server.app');
@@ -59,22 +60,20 @@ try {
 
   // Create the launcher shell script.
   // When the user double-clicks the .app, macOS runs this script rather than
-  // the server binary directly. The script tells Terminal.app to open a new
-  // window and run the binary there, then exits immediately. This gives the
-  // user a visible, interactive terminal showing the startup banner, logs,
-  // and the Ctrl-C prompt — identical to the Electron-spawned experience.
+  // the server binary directly. It opens the binary in a new Terminal window
+  // and exits, so the user sees the startup banner, the logs and the Ctrl-C
+  // prompt, as they do when LivePlay starts the server.
+  //
+  // `open -a Terminal`, not AppleScript: the `do script` this used to send was
+  // not valid AppleScript, so double-clicking did nothing at all. `open` also
+  // needs no permission to control Terminal, which macOS would ask for or
+  // quietly refuse. If Terminal can't be opened, the server still starts, with
+  // its menu bar icon.
   console.log('[build-server-app-mac] Creating launcher script...');
   const launcherScript = `#!/bin/bash
-# LivePlay Server launcher — opens a visible Terminal window running the server.
-BINARY_DIR="$(cd "$(dirname "$0")" && pwd)"
-BINARY="$BINARY_DIR/liveplay-server"
-# Shell-quote the path for AppleScript in case it contains spaces.
-QUOTED="'$(echo "$BINARY" | sed "s/'/'\\\\''/g")'"
-osascript \\
-  -e 'tell application "Terminal"' \\
-  -e "  do script $QUOTED" \\
-  -e '  activate' \\
-  -e 'end tell'
+# LivePlay Server launcher: opens a visible Terminal window running the server.
+BINARY="$(cd "$(dirname "$0")" && pwd)/liveplay-server"
+/usr/bin/open -a Terminal "$BINARY" || exec "$BINARY" --silent
 `;
   const launcherPath = path.join(macOsPath, 'launcher');
   fs.writeFileSync(launcherPath, launcherScript, { mode: 0o755 });
@@ -83,6 +82,8 @@ osascript \\
   // CFBundleExecutable points to the launcher script, not the binary.
   // LSUIElement keeps the launcher itself out of the Dock — it exits in under
   // a second after handing off to Terminal, so a Dock icon would just flicker.
+  // LSArchitecturePriority: with a script as its executable the bundle names no
+  // architecture, and an Apple Silicon Mac may ask to install Rosetta for it.
   console.log('[build-server-app-mac] Creating Info.plist...');
   const infoPlist = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -101,9 +102,16 @@ osascript \\
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleVersion</key>
-  <string>2.0.0</string>
+  <string>${version}</string>
   <key>CFBundleShortVersionString</key>
-  <string>2.0.0</string>
+  <string>${version}</string>
+  <key>LSMinimumSystemVersion</key>
+  <string>13.3</string>
+  <key>LSArchitecturePriority</key>
+  <array>
+    <string>arm64</string>
+    <string>x86_64</string>
+  </array>
   <key>LSUIElement</key>
   <true/>
   <key>NSHighResolutionCapable</key>

@@ -137,29 +137,26 @@
       ]
     },
     "dmg": {
+      "background": "assets/dmg/background.png",
       "contents": [
         {
-          "x": 150,
-          "y": 220,
+          "x": 130,
+          "y": 200,
           "type": "file"
         },
         {
-          "x": 390,
-          "y": 220,
+          "x": 330,
+          "y": 200,
           "type": "link",
           "path": "/Applications"
         },
         {
-          "x": 560,
-          "y": 220,
+          "x": 530,
+          "y": 200,
           "type": "file",
           "path": "../server/build/LivePlay Server.app"
         }
-      ],
-      "window": {
-        "width": 700,
-        "height": 400
-      }
+      ]
     },
     "linux": {
       "target": [
