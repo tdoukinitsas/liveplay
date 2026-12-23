@@ -17,10 +17,14 @@
 //   5. Opening a device through the API with "channels": 2 changes none of it.
 //   6. An output on a channel the device lacks is silent and says so in the log.
 //
-// Windows only: the recording is WASAPI loopback, by liveplay-loopback-levels,
+// On Windows the recording is WASAPI loopback, by liveplay-loopback-levels,
 // built with -DLIVEPLAY_BUILD_TESTS=ON. The device must be set to its full
 // channel count in Windows' sound settings. Nothing else may be playing on it.
 // VB-Audio's free Virtual Cable has a 16-channel device made for this.
+//
+// On Linux it plays to an eight-channel PulseAudio sink of its own (pulse.js).
+// That is worth running separately: PulseAudio routes by speaker label rather
+// than by channel number, so the same mistake sounds different there.
 //
 // Starts its own server, with its own data folder.
 //
@@ -29,10 +33,12 @@ const fs   = require('fs');
 const os   = require('os');
 const path = require('path');
 const { spawn, execFile } = require('child_process');
+const pulse = require('./pulse');
 
 const PORT     = process.argv[2];
 const RELEASE  = path.resolve(__dirname, '../../build/Release');
-const DEVICE   = process.argv[3] || 'CABLE In 16ch (VB-Audio Virtual Cable)';
+const PULSE    = process.platform === 'linux';
+const DEVICE   = process.argv[3] || (PULSE ? 'LivePlay test 8ch' : 'CABLE In 16ch (VB-Audio Virtual Cable)');
 const EXE      = path.resolve(process.argv[4] || path.join(RELEASE, 'liveplay-server.exe'));
 const RECORDER = path.join(RELEASE, 'liveplay-loopback-levels.exe');
 if (!PORT || PORT === '4480') { console.error('usage: node multichannel-e2e.js <port other than 4480> [device] [serverExe]'); process.exit(2); }
@@ -77,9 +83,9 @@ function writeTones(file, left, right, seconds = 10) {
 // levels[channel][tone], dBFS.
 async function record(channels) {
   const tones = Array.from({ length: channels }, (_, c) => toneOf(c));
-  const out = await new Promise((res, rej) => execFile(RECORDER, [DEVICE, tones.join(',')],
-    (err, stdout, stderr) => (err ? rej(new Error(`recorder: ${stderr.trim() || err.message}`)) : res(stdout))));
-  const { channels: n, levels } = JSON.parse(out);
+  const { channels: n, levels } = PULSE ? await pulse.record(DEVICE, tones) : JSON.parse(
+    await new Promise((res, rej) => execFile(RECORDER, [DEVICE, tones.join(',')],
+      (err, stdout, stderr) => (err ? rej(new Error(`recorder: ${stderr.trim() || err.message}`)) : res(stdout)))));
   if (n !== channels) throw new Error(`the device plays ${n} channels but the server lists ${channels}`);
   return levels;
 }
@@ -96,10 +102,12 @@ function faults(levels, expected) {
 const brief = list => (list.length ? `${list.slice(0, 6).join('; ')}${list.length > 6 ? `; and ${list.length - 6} more` : ''}` : '');
 
 (async () => {
-  if (!fs.existsSync(RECORDER)) {
+  if (PULSE && !pulse.available()) { console.log('SKIP  no PulseAudio daemon to talk to'); return; }
+  if (!PULSE && !fs.existsSync(RECORDER)) {
     console.log(`SKIP  ${path.basename(RECORDER)} is not built (Windows, -DLIVEPLAY_BUILD_TESTS=ON)`);
     return;
   }
+  const sink = PULSE && !process.argv[3] ? pulse.plug('liveplay_test_8ch', DEVICE, 8) : null;
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'lp-multichannel-'));
   const dataDir = path.join(work, 'data');
   fs.mkdirSync(dataDir);
@@ -231,6 +239,7 @@ const brief = list => (list.length ? `${list.slice(0, 6).join('; ')}${list.lengt
     const gone = new Promise(r => server.once('exit', r));
     server.kill();
     await gone;
+    if (sink) pulse.unplug(sink);
     fs.closeSync(log);
     fs.rmSync(work, { recursive: true, force: true });
   }
