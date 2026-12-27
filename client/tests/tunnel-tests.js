@@ -9,7 +9,7 @@ const os = require('os');
 const path = require('path');
 const http = require('http');
 const {
-  ASSETS, assetKey, assetFor, isConnectedLine,
+  ASSETS, assetKey, assetFor, parseQuickTunnelUrl, isConnectedLine,
   normalizeHostname, hostOf, backoffMs, TunnelManager, ingressServiceFor, serviceIsLocal, originFailure,
 } = require('../electron/tunnel');
 
@@ -29,7 +29,12 @@ async function until(fn, ms = 8000) {
 }
 
 // ---- pure helpers -----------------------------------------------------
-check('no quick-tunnel parser left', require('../electron/tunnel').parseQuickTunnelUrl, undefined);
+check('quick address read from the box',
+  parseQuickTunnelUrl('INF |  https://Plain-words-here.trycloudflare.com                |'),
+  'https://plain-words-here.trycloudflare.com');
+check('the API host is not an address', parseQuickTunnelUrl('POST https://api.trycloudflare.com/tunnel'), null);
+check('a look-alike is not one', parseQuickTunnelUrl('https://a.trycloudflare.com.example.org'), null);
+check('no address', parseQuickTunnelUrl('INF Requesting new quick Tunnel on trycloudflare.com...'), null);
 check('connected line', isConnectedLine('INF Registered tunnel connection connIndex=0'), true);
 
 // What the dashboard routes a named tunnel to, from cloudflared's log line.
@@ -97,13 +102,24 @@ const fs = require('fs');
 const out = process.env.FAKE_OUT;
 fs.appendFileSync(out, JSON.stringify({ argv: process.argv.slice(2), token: process.env.TUNNEL_TOKEN || null }) + '\\n');
 const named = process.argv.includes('run');
-if (!named) { process.stderr.write('not a named tunnel\\n'); process.exit(2); }
+if (!named && process.env.FAKE_LIMIT) {
+  process.stderr.write('ERR Error unmarshaling QuickTunnel response: status_code="429 Too Many Requests"\\n');
+  process.exit(1);
+}
 if (process.env.FAKE_CRASH_ONCE && !fs.existsSync(out + '.crashed')) {
   fs.writeFileSync(out + '.crashed', '');
   process.stderr.write('ERR failed to connect to the edge\\n');
   process.exit(1);
 }
 if (named) process.stderr.write('INF Registered tunnel connection connIndex=0\\n');
+else {
+  // A new address each run, its line in two pieces, and connected only later.
+  const n = fs.readFileSync(out, 'utf-8').trim().split('\\n').length;
+  process.stderr.write('INF Requesting new quick Tunnel on trycloudflare.com...\\nINF |  https://quick-');
+  setTimeout(() => process.stderr.write('run-' + n + '.trycloudflare.com  |\\n'), 100);
+  setTimeout(() => process.stderr.write('INF Registered tunnel connection connIndex=0\\n'), 500);
+  if (process.env.FAKE_DIE) setTimeout(() => process.exit(1), 900);
+}
 if (named && process.env.FAKE_SERVICE) {
   const cfg = JSON.stringify({ ingress: [{ hostname: 'remote.example.org', service: process.env.FAKE_SERVICE },
                                          { service: 'http_status:404' }] });
@@ -152,25 +168,68 @@ async function managerTests() {
     getServer: () => serverInfo, log: quiet,
   });
 
-  // A config from when quick tunnels were offered: on, no host name, no token.
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'liveplay-tunnel.json'),
-    JSON.stringify({ enabled: true, mode: 'quick', hostname: '', token: '' }));
+  const cfgFile = path.join(dir, 'liveplay-tunnel.json');
+  const saved = () => JSON.parse(fs.readFileSync(cfgFile, 'utf-8'));
+
+  // which kind of tunnel a config means
+  check('a fresh install offers the quick tunnel', make().snapshot().config.mode, 'quick');
+  fs.writeFileSync(cfgFile, JSON.stringify({ enabled: false, hostname: 'remote.example.org', token: 'x' }));
+  check('a config without a mode keeps its named tunnel', make().snapshot().config.mode, 'named');
+  fs.rmSync(cfgFile);
+
+  // quick: no host name, no token
+  process.env.TUNNEL_TOKEN = 'someone-elses';
   const t = make();
   check('off by default', t.snapshot().status, 'off');
   check('verified pin reported', t.snapshot().verified, true);
-  check('no mode any more', 'mode' in t.snapshot().config, false);
-  t.autostart();
-  await sleep(200);
-  check('an old quick-tunnel config does not start', t.snapshot().error, 'namedIncomplete');
-  check('and runs nothing', runs().length, 0);
+  const seen = [];
+  t.on('status', (x) => seen.push([x.status, x.url]));
+  await t.start();
+  await until(() => t.snapshot().status === 'online');
+  check('quick tunnel online at its address', t.snapshot().url, 'https://quick-run-1.trycloudflare.com');
+  check('no address shown before it is connected', seen.some(([st, u]) => st !== 'online' && u), false);
+  check('points at the audio server', runs().at(-1).argv.slice(-2), ['--url', `http://127.0.0.1:${port}`]);
+  check('ignores any user config', runs().at(-1).argv.includes('--config'), true);
+  check('no token handed over', runs().at(-1).token, null);
+  delete process.env.TUNNEL_TOKEN;
+  await until(() => patches.at(-1) === 'quick-run-1.trycloudflare.com');
+  check('server told the quick host', patches.at(-1), 'quick-run-1.trycloudflare.com');
   await t.stop();
-  check('mode dropped on the next save',
-    'mode' in JSON.parse(fs.readFileSync(path.join(dir, 'liveplay-tunnel.json'), 'utf-8')), false);
+  check('server told it is gone', patches.at(-1), null);
+
+  // it dies: the address is gone, and the next run has another
+  process.env.FAKE_DIE = '1';
+  await t.start();
+  await until(() => t.snapshot().status === 'restarting');
+  delete process.env.FAKE_DIE;
+  check('no address while restarting', t.snapshot().url, null);
+  await until(() => patches.at(-1) === null);
+  check('a dead quick address is taken back', patches.at(-1), null);
+  await until(() => t.snapshot().status === 'online');
+  check('back at a new address', t.snapshot().url, 'https://quick-run-3.trycloudflare.com');
+  await until(() => patches.at(-1) === 'quick-run-3.trycloudflare.com');
+  check('server told the new one', patches.at(-1), 'quick-run-3.trycloudflare.com');
+  await t.stop();
+
+  process.env.FAKE_LIMIT = '1';
+  await t.start();
+  await until(() => t.snapshot().status === 'restarting');
+  check('a rate limit is explained', t.snapshot().error, 'rateLimited');
+  delete process.env.FAKE_LIMIT;
+  await t.stop();
+
+  // named: needs both
+  let ran = runs().length;
+  await t.setConfig({ mode: 'named' });
+  check('mode saved', saved().mode, 'named');
   await t.start();
   check('no start without a host name and token', t.snapshot().error, 'namedIncomplete');
-  check('still nothing run', runs().length, 0);
+  check('and nothing run', runs().length, ran);
   await t.stop();
+  let badMode = '';
+  try { await t.setConfig({ mode: 'other' }); } catch (e) { badMode = e.message.split(':')[0]; }
+  check('an unknown mode is refused', badMode, 'mode');
+  blocker.started = 0; blocker.stopped = 0;
 
   // the token is a secret
   let threw = '';
@@ -181,8 +240,7 @@ async function managerTests() {
   check('an IP as host name is refused', threw, 'hostname');
 
   const token = 'eyJhIjoiYWJjIiwidCI6ImRlZiIsInMiOiJnaGkifQ==';
-  await t.setConfig({ mode: 'quick', hostname: 'https://Remote.Example.org/', token });
-  check('a mode in the patch is ignored', 'mode' in t.snapshot().config, false);
+  await t.setConfig({ hostname: 'https://Remote.Example.org/', token });
   const stored = fs.readFileSync(path.join(dir, 'liveplay-tunnel.json'), 'utf-8');
   check('token not stored in the clear', stored.includes(token), false);
   check('config file is private', (fs.statSync(path.join(dir, 'liveplay-tunnel.json')).mode & 0o077), 0);

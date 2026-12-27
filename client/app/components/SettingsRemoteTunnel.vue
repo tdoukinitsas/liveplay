@@ -9,10 +9,19 @@
 
     <p v-if="!bridge" class="settings-help settings-help--muted">{{ t('tunnel.desktopOnly') }}</p>
     <template v-else-if="snap">
-      <!-- Only the operator's own tunnel and domain: a fixed address the
-           phones keep, never a random quick-tunnel one. -->
-      <p class="settings-help settings-help--muted">{{ t('tunnel.namedHelp', { port }) }}</p>
-      <div class="tunnel-named">
+      <div class="tunnel-modes" role="radiogroup" :aria-label="t('tunnel.group')">
+        <label class="settings-label settings-label--checkbox">
+          <input type="radio" value="quick" :checked="mode === 'quick'" :disabled="busy" @change="setMode('quick')" />
+          {{ t('tunnel.quick') }}
+        </label>
+        <p class="settings-help settings-help--muted">{{ t('tunnel.quickHelp') }}</p>
+        <label class="settings-label settings-label--checkbox">
+          <input type="radio" value="named" :checked="mode === 'named'" :disabled="busy" @change="setMode('named')" />
+          {{ t('tunnel.named') }}
+        </label>
+        <p class="settings-help settings-help--muted">{{ t('tunnel.namedHelp', { port }) }}</p>
+      </div>
+      <div v-if="mode === 'named'" class="tunnel-named">
         <label class="settings-label">{{ t('tunnel.hostname') }}</label>
         <input v-model="hostDraft" class="settings-input" type="text" spellcheck="false"
                autocomplete="off" placeholder="remote.example.org" :disabled="busy" />
@@ -41,7 +50,7 @@
       <p v-if="snap.status === 'online' && warningText" class="settings-help settings-help--warn" role="alert">
         {{ warningText }}
       </p>
-      <p v-if="snap.status === 'online' && snap.serverSynced === false && !syncedByUs" class="settings-help settings-help--warn">
+      <p v-if="snap.status === 'online' && syncFailed" class="settings-help settings-help--warn">
         {{ t('tunnel.notSynced') }}
       </p>
       <!-- The internet is served only with accounts (the server's rule).
@@ -107,7 +116,7 @@ interface TunnelSnapshot {
   warning?: { code: 'noRoute' | 'wrongService' | 'originUnreachable'; service: string | null;
              host: string; expected: string } | null;
   version: string | null;
-  config: { enabled: boolean; hostname: string; hasToken: boolean; canStoreToken: boolean };
+  config: { enabled: boolean; mode: 'quick' | 'named'; hostname: string; hasToken: boolean; canStoreToken: boolean };
 }
 
 const snap       = ref<TunnelSnapshot | null>(null);
@@ -115,12 +124,14 @@ const busy       = ref(false);
 const error      = ref<string | null>(null);
 const hostDraft  = ref('');
 const tokenDraft = ref('');
-const syncedByUs = ref(false);
+// The signed-in window tells the server the address (useTunnelSync).
+const { syncFailed } = useTunnelSync();
 
 const port      = computed(() => props.settings.port);
 const accountsOn = computed(() => !!server.authRequired);
-// Host name and token saved: the only kind of tunnel there is can start.
-const configured = computed(() => !!snap.value?.config.hostname && !!snap.value?.config.hasToken);
+const mode      = computed(() => snap.value?.config.mode ?? 'quick');
+// A quick tunnel needs nothing; the operator's own needs its host name and token.
+const configured = computed(() => mode.value === 'quick' || !!snap.value?.config.hostname && !!snap.value?.config.hasToken);
 const namedDirty = computed(() => !!snap.value &&
   (hostDraft.value.trim() !== snap.value.config.hostname || !!tokenDraft.value.trim()));
 
@@ -140,6 +151,7 @@ async function call(fn: () => Promise<any>) {
   finally { busy.value = false; }
 }
 
+const setMode     = (m: 'quick' | 'named') => call(() => bridge.setConfig({ mode: m }));
 const saveNamed   = async () => {
   const patch: any = { hostname: hostDraft.value.trim() };
   if (tokenDraft.value.trim()) patch.token = tokenDraft.value.trim();
@@ -153,7 +165,6 @@ const stop        = async () => {
   // The app cannot tell the server while accounts are on (see below), and the
   // server would go on offering phones an address that is gone.
   if (error.value || !props.settings.tunnelHost) return;
-  syncedByUs.value = false;
   try { emit('changed', await server.patchRemote({ tunnelHost: null })); }
   catch (e: any) { error.value = String(e?.message ?? e); }
 };
@@ -162,7 +173,7 @@ const openAccounts = () => openSettings('users');
 
 // ---- What the status line says ------------------------------------------------
 const REASONS = ['remoteMode', 'namedIncomplete', 'unverified', 'unsupported', 'download',
-                 'badToken', 'network', 'exited', 'serverDown'];
+                 'badToken', 'rateLimited', 'network', 'exited', 'serverDown'];
 const reasonText = computed(() => {
   const r = snap.value?.error;
   if (!r) return '';
@@ -190,19 +201,6 @@ const statusIcon = computed(() => ({
   off: 'cloud_off', downloading: 'downloading', starting: 'progress_activity',
   online: 'cloud_done', restarting: 'sync_problem', error: 'error',
 } as Record<string, string>)[snap.value?.status ?? 'off'] || 'cloud_off');
-
-// ---- The server must know the tunnel's host ------------------------------------
-// The desktop app tells it as this machine. With accounts on that needs an
-// administrator, so the app cannot, and this signed-in pane does it instead.
-watch(() => [snap.value?.status, snap.value?.host, snap.value?.serverSynced, props.settings.tunnelHost], async () => {
-  const s = snap.value;
-  if (!s || s.status !== 'online' || !s.host || s.serverSynced !== false) return;
-  if (props.settings.tunnelHost === s.host) { syncedByUs.value = true; return; }
-  try {
-    emit('changed', await server.patchRemote({ tunnelHost: s.host }));
-    syncedByUs.value = true;
-  } catch { syncedByUs.value = false; }
-});
 
 // ---- The address as a QR code -------------------------------------------------
 const urlQr = computed(() => qrSvg(snap.value?.url ?? ''));
@@ -241,7 +239,8 @@ onBeforeUnmount(() => {
 }
 .settings-help--muted { opacity: 0.6; font-size: 12px; }
 .settings-help--warn  { color: #ffc400; }
-.tunnel-named { margin: 4px 0 8px; display: flex; flex-direction: column; gap: 4px; }
+.tunnel-modes .settings-help { margin: 0 0 8px 24px; }
+.tunnel-named { margin: 4px 0 8px 24px; display: flex; flex-direction: column; gap: 4px; }
 .tunnel-status {
   display: flex;
   align-items: center;

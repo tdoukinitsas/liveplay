@@ -1809,6 +1809,7 @@
       "unsupported": "Cloudflare offers no cloudflared for this computer.",
       "download": "cloudflared could not be downloaded. Check the internet connection.",
       "badToken": "Cloudflare refused the token. Copy it again from the dashboard.",
+      "rateLimited": "Cloudflare is limiting quick tunnels right now. Trying again shortly.",
       "network": "Cloudflare is not reachable from here.",
       "exited": "cloudflared stopped unexpectedly.",
       "serverDown": "Waiting for the audio server."
@@ -1823,7 +1824,10 @@
     "needsAccounts": "The tunnel only works with accounts, so nobody gets in through the internet without signing in. Set up an account first.",
     "needsAccountsRunning": "Accounts are off, so the tunnel lets nobody in. Set up an account, or stop the tunnel.",
     "qrHelp": "Scan with the phone's camera, then sign in with an account. The code holds the address only.",
-    "namedHelp": "You need a Cloudflare account with your own domain. Create a tunnel in the Cloudflare dashboard (Zero Trust → Networks → Tunnels) with a public host name whose service is type HTTP, URL localhost:{port}, then enter that host name and the tunnel's token here. The address stays the same every time.",
+    "quick": "Quick tunnel (no Cloudflare account)",
+    "quickHelp": "No domain or token needed. Cloudflare gives a random https://….trycloudflare.com address that changes every time the tunnel starts, so phones scan the new code and sign in again. Cloudflare means it for testing and does not guarantee that it stays up.",
+    "named": "My own tunnel and domain",
+    "namedHelp": "You need a Cloudflare account with your own domain. In the Cloudflare dashboard (Networking → Tunnels), create a tunnel with a public host name that points to http://localhost:{port}, then enter that host name and the tunnel's token here. The address stays the same every time.",
     "noSecureStorage": "This computer has no secure storage for the token, so the tunnel cannot be used here."
   }
 }

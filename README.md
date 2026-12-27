@@ -103,18 +103,23 @@ On a phone the window shows one pane at a time, with GO and Stop at the bottom a
 
 #### Away from the venue (Cloudflare Tunnel)
 
-Phones can keep working over mobile data through a [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/). The show computer connects out to Cloudflare, so no router port is opened. You need a Cloudflare account with your own domain; Cloudflare's account-less quick tunnels (a random `trycloudflare.com` address) are not offered.
+Phones can keep working over mobile data through a [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/). The show computer connects out to Cloudflare, so no router port is opened. There are two kinds, chosen under **Settings → Phone Remote → Away from the venue**:
+
+- **Quick tunnel**: no Cloudflare account, domain or token. The address is random (`https://….trycloudflare.com`) and changes with every start, so phones scan the new code and sign in again. Cloudflare offers it for testing, without a guarantee that it stays up.
+- **My own tunnel and domain**: needs a Cloudflare account with your own domain. The address stays the same, so use this one for shows.
 
 The steps below are for the desktop app on the show computer. For an audio server without the app, such as a rack server, run `cloudflared` yourself. The [Cloudflare Tunnel guide](docs/CLOUDFLARE_TUNNEL.md) covers both ways and troubleshooting.
 
-1. In the Cloudflare dashboard (**Networking → Tunnels**), create a tunnel with a public host name whose service URL is `http://localhost:4480` (not HTTPS). Only run the tunnel from LivePlay: don't also install the connector the dashboard offers (`cloudflared service install`). If the route points anywhere else, phones get error 502, and Settings says what the dashboard has instead.
-2. Under **Settings → Phone Remote → Away from the venue**, enter that host name and the tunnel's token, and click **Save**. The address stays the same across restarts.
+A quick tunnel needs no setup. For your own tunnel:
 
-Then click **Start tunnel**; it stays greyed out until a host name and token are saved. On first use LivePlay downloads Cloudflare's `cloudflared` and runs it only if its SHA-256 matches the checksum pinned in the app. The token is stored encrypted with the computer's keychain. While the tunnel runs, the computer does not sleep; if `cloudflared` stops, it is restarted. It stops when LivePlay quits and starts again with LivePlay.
+1. In the Cloudflare dashboard (**Networking → Tunnels**), create a tunnel with a public host name whose service URL is `http://localhost:4480` (not HTTPS). Only run the tunnel from LivePlay: don't also install the connector the dashboard offers (`cloudflared service install`). If the route points anywhere else, phones get error 502, and Settings says what the dashboard has instead.
+2. Choose **My own tunnel and domain**, enter that host name and the tunnel's token, and click **Save**. The address stays the same across restarts.
+
+Then click **Start tunnel**; for your own tunnel it stays greyed out until a host name and token are saved. On first use LivePlay downloads Cloudflare's `cloudflared` and runs it only if its SHA-256 matches the checksum pinned in the app. The token is stored encrypted with the computer's keychain. While the tunnel runs, the computer does not sleep; if `cloudflared` stops, it is restarted. It stops when LivePlay quits and starts again with LivePlay.
 
 The tunnel **only works with accounts**: every phone signs in with its account at the tunnel's address. Without accounts the server lets nothing through the tunnel except the sign-in page, which says to set up an account first, and **Start tunnel** stays greyed out. Turning accounts off while the tunnel runs disconnects every phone using it.
 
-To get a phone there, scan the QR code shown next to the running tunnel, or, on the venue Wi-Fi and signed in, tap **Settings → Phone Remote → Continue away from the venue**. Either way the phone signs in there with its account and stays signed in for 30 days, so a phone set up on Friday still works on Sunday.
+To get a phone there, scan the QR code shown next to the running tunnel, or, on the venue Wi-Fi and signed in, tap **Settings → Phone Remote → Continue away from the venue**. Either way the phone signs in there with its account and stays signed in for 30 days, so with your own tunnel a phone set up on Friday still works on Sunday.
 
 ## Troubleshooting
 

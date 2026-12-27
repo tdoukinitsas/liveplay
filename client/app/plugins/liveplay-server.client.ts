@@ -13,6 +13,7 @@ import { defineNuxtPlugin } from 'nuxt/app';
 import { useLiveplayServer } from '~/composables/useLiveplayServer';
 import { useShowControl } from '~/composables/useShowControl';
 import { useEvents } from '~/composables/useEvents';
+import { useTunnelSync } from '~/composables/useTunnelSync';
 import { useConnectionGuard } from '~/composables/useConnectionGuard';
 
 export default defineNuxtPlugin(async () => {
@@ -33,6 +34,9 @@ export default defineNuxtPlugin(async () => {
   // Events tab so an event that failed mid-show is already on record when
   // someone opens the tab to find out why.
   useEvents();
+
+  // Phone remote over the internet: keep the server told of the address.
+  useTunnelSync();
 
   // Electron exposes window.electronAPI.liveplayServer via the preload
   // bridge. In a non-Electron / pure-web context we just fall back to
