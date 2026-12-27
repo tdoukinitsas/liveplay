@@ -6,6 +6,7 @@ For installation and show operation, start with the [LivePlay README](../README.
 |---|---|
 | [Development](DEVELOPMENT.md) | Prerequisites, build commands, checks and repository layout |
 | [Server](../server/README.md) | Process configuration, services and concurrency |
+| [Cloudflare Tunnel](CLOUDFLARE_TUNNEL.md) | Phone remote over the internet: run by the desktop app, or by hand on a server |
 | [Client](../client/README.md) | Electron/renderer responsibilities and UI state |
 | [Bus architecture](BUS_ARCHITECTURE.md) | Audio graph, output binding, DSP and metering |
 | [Ownership and persistence](OWNERSHIP_MODEL.md) | Project, server, user, machine and session state |
