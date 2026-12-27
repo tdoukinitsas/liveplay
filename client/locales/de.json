@@ -524,6 +524,7 @@
     "arrangeHint": "Ziehe ein Element, um es zu verschieben, oder seine Ecke, um die Größe zu ändern; was im Weg ist, rückt nach unten. Tippe eines an, um es zu bearbeiten. Mit der Tastatur: Pfeiltasten verschieben das gewählte Element, Umschalt+Pfeile ändern die Größe, Eingabe bearbeitet es.",
     "offlineCount": "{count} antworten nicht",
     "levelUnknown": "unbekannt",
+    "levelWaiting": "Gesperrt, bis das Gerät diesen Pegel meldet.",
     "mute": "Stummschalten",
     "unmute": "Stummschaltung aufheben",
     "muteShort": "MUTE",

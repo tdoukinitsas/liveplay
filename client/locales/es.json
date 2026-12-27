@@ -1814,6 +1814,7 @@
     "arrangeHint": "Drag a control to move it, or its corner to resize it; controls in the way move down. Tap one to edit it. With the keyboard: arrow keys move the selected control, Shift+arrows resize it, Enter edits it.",
     "offlineCount": "{count} not answering",
     "levelUnknown": "unknown",
+    "levelWaiting": "Locked until the device reports this level.",
     "mute": "Mute",
     "unmute": "Unmute",
     "muteShort": "MUTE",

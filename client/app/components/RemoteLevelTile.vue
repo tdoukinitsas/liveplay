@@ -10,6 +10,10 @@
     to +10 dB. Straying sideways from the fader while dragging makes it finer
     (scrubbing, as on a phone's audio player). While a hand is on it, values coming back from the desk are
     ignored; after that, until the server has the last move (useRemote).
+
+    A fader whose level the desk hasn't told yet is locked: moved from the
+    bottom, where it would be drawn, it would pull the channel down with it.
+    Its mute still works.
   -->
   <div
     class="rl"
@@ -17,12 +21,13 @@
       'rl--horizontal': horizontal,
       'rl--muted': muted === true,
       'rl--blocked': !!blocked,
+      'rl--waiting': waiting,
       'rl--dragging': dragging,
       'rl--fine': !!scrub,
       'rl--editing': editing,
     }"
     :style="tileStyle"
-    :title="blocked || undefined"
+    :title="blocked || (waiting ? t('remote.levelWaiting') : undefined)"
   >
     <div class="rl-head">
       <span class="rl-label">{{ control.label || schema?.label || t('remote.fader') }}</span>
@@ -33,14 +38,14 @@
       ref="trackEl"
       class="rl-track"
       role="slider"
-      :tabindex="editing || blocked ? -1 : 0"
+      :tabindex="editing || blocked || waiting ? -1 : 0"
       :aria-label="control.label || schema?.label || t('remote.fader')"
       :aria-valuemin="min"
       :aria-valuemax="limit"
       :aria-valuenow="shownDb ?? undefined"
       :aria-valuetext="shownDb === undefined ? t('remote.levelUnknown') : `${formatDb(shownDb, min)} ${unit}`"
       :aria-orientation="horizontal ? 'horizontal' : 'vertical'"
-      :aria-disabled="blocked || editing ? 'true' : undefined"
+      :aria-disabled="blocked || editing || waiting ? 'true' : undefined"
       @pointerdown="onPointerDown"
       @keydown="onKey"
     >
@@ -57,6 +62,9 @@
       </span>
       <span v-else-if="failure" class="rl-offline" :title="failure">
         <span class="material-symbols-rounded" aria-hidden="true">error</span>
+      </span>
+      <span v-else-if="waiting" class="rl-offline" :title="t('remote.levelWaiting')">
+        <span class="material-symbols-rounded" aria-hidden="true">lock</span>
       </span>
       <button
         v-if="hasMute"
@@ -121,6 +129,10 @@ const scrub = ref('');
 
 const shownDb = computed(() => (dragging.value ? localDb.value : live.value?.db));
 
+/** The device can report this level and hasn't yet. One that never reports
+ *  (no feedback, as OSC) stays usable: there is nothing to wait for. */
+const waiting = computed(() => !props.editing && !props.blocked && schema.value?.feedback === true && shownDb.value === undefined);
+
 const travel = computed(() => (shownDb.value === undefined ? 0 : dbToTravel(shownDb.value, min.value, max.value)));
 const zeroTravel = computed(() => (min.value < 0 && max.value > 0 ? dbToTravel(0, min.value, max.value) : -1));
 
@@ -147,7 +159,7 @@ function send(db: number) {
 const trackEl = ref<HTMLElement | null>(null);
 
 function onPointerDown(e: PointerEvent) {
-  if (props.editing || props.blocked || e.button > 0) return;
+  if (props.editing || props.blocked || waiting.value || e.button > 0) return;
   const el = trackEl.value;
   if (!el) return;
   e.preventDefault();
@@ -158,7 +170,7 @@ function onPointerDown(e: PointerEvent) {
   const sideways = horizontal.value;
   const startCross = sideways ? e.clientY : e.clientX;
   let lastPos = sideways ? e.clientX : e.clientY;
-  // A fader nobody has heard from yet starts where it is drawn: at the bottom.
+  // A device that never reports its level starts where it is drawn: at the bottom.
   let at = travel.value;
   localDb.value = shownDb.value ?? min.value;
   dragging.value = true;
@@ -191,6 +203,7 @@ function onPointerDown(e: PointerEvent) {
 // ---- Keyboard ----------------------------------------------------------
 function onKey(e: KeyboardEvent) {
   if (props.editing || props.blocked) return;
+  if (waiting.value && e.key.toLowerCase() !== 'm') return;
   const step = e.shiftKey ? 3 : 0.5;
   const now = shownDb.value ?? min.value;
   let next: number | null = null;
@@ -412,5 +425,6 @@ function toggleMute() {
 .rl--fine .rl-value small { color: var(--color-accent); font-weight: 700; }
 .rl--muted .rl-fill { background: var(--color-text-secondary); opacity: 0.45; }
 .rl--blocked { opacity: 0.55; }
+.rl--waiting .rl-track { cursor: not-allowed; opacity: 0.45; }
 .rl--editing .rl-track { cursor: inherit; }
 </style>
