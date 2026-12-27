@@ -9,7 +9,7 @@ const os = require('os');
 const path = require('path');
 const http = require('http');
 const {
-  ASSETS, assetKey, assetFor, parseQuickTunnelUrl, isConnectedLine,
+  ASSETS, assetKey, assetFor, parseRelease, parseQuickTunnelUrl, isConnectedLine,
   normalizeHostname, hostOf, backoffMs, TunnelManager, ingressServiceFor, serviceIsLocal, originFailure,
 } = require('../electron/tunnel');
 
@@ -74,18 +74,20 @@ check('backoff doubles', backoffMs(3), 16000);
 check('backoff caps at a minute', backoffMs(20), 60000);
 
 check('Windows on ARM runs the x64 build', assetKey('win32', 'arm64'), 'win32-x64');
-check('every asset has a pinned checksum',
-  (() => {
-    const rel = require('../electron/cloudflared-release.json');
-    return Object.keys(ASSETS).every((k) => /^[0-9a-f]{64}$/.test(rel.sha256[k] || ''));
-  })(), true);
-const rel = { version: '2026.12.0', sha256: { 'darwin-arm64': 'ab'.repeat(32) } };
-check('mac asset is an archive', assetFor(rel, 'darwin', 'arm64').archive, true);
-check('mac asset URL',
-  assetFor(rel, 'darwin', 'arm64').url,
-  'https://github.com/cloudflare/cloudflared/releases/download/2026.12.0/cloudflared-darwin-arm64.tgz');
-check('no asset for an unknown platform', assetFor(rel, 'freebsd', 'x64'), null);
-check('no asset without a release', assetFor(null, 'linux', 'x64'), null);
+check('mac asset is an archive', assetFor('darwin', 'arm64').archive, true);
+check('no asset for an unknown platform', assetFor('freebsd', 'x64'), null);
+
+const LIN = 'cloudflared-linux-amd64';
+const H1 = 'ab'.repeat(32), H2 = 'cd'.repeat(32);
+check('release read, GitHub digest first', parseRelease({ tag_name: '2026.12.0',
+  assets: [{ name: 'other', digest: `sha256:${H2}` }, { name: LIN, digest: `sha256:${H1.toUpperCase()}` }], body: `${LIN}: ${H2}` }, LIN),
+  { version: '2026.12.0', sha256: H1 });
+check('else the hash in the release notes', parseRelease({ tag_name: '2026.12.0', assets: [{ name: LIN }],
+  body: `### SHA256\n${LIN}.deb: ${H1}\n${LIN}: ${H2}\n` }, LIN), { version: '2026.12.0', sha256: H2 });
+check('no hash is said so', parseRelease({ tag_name: '2026.12.0', assets: [{ name: LIN }] }, LIN).sha256, '');
+check('no such asset', parseRelease({ tag_name: '2026.12.0', assets: [] }, LIN), null);
+check('a tag that is no version is refused', parseRelease({ tag_name: '../../x', assets: [{ name: LIN }] }, LIN), null);
+check('junk is no release', parseRelease(null, LIN), null);
 
 // ---- the manager --------------------------------------------------------
 const fakeSafeStorage = {
@@ -149,22 +151,33 @@ async function managerTests() {
   const port = server.address().port;
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'liveplay-tunnel-'));
-  const version = '0.0.0-test';
-  const key = assetKey(process.platform, process.arch);
+  // Cloudflare's releases: the one offered now, and what was asked of it.
   const sha = 'c'.repeat(64);
-  const release = { version, sha256: { [key]: sha } };
-  const home = path.join(dir, 'cloudflared', version);
-  fs.mkdirSync(home, { recursive: true });
-  fs.writeFileSync(path.join(home, 'cloudflared'), FAKE, { mode: 0o755 });
-  fs.writeFileSync(path.join(home, '.verified'), sha);
+  const gh = { release: { version: '2026.1.0', sha256: sha }, asked: 0, downloads: [], fail: '' };
+  const fetchRelease = async () => { gh.asked++; if (gh.fail === 'check') throw new Error('offline'); return { ...gh.release }; };
+  const download = async (url, dest) => {
+    gh.downloads.push(url);
+    if (gh.fail === 'download') throw new Error('checksum mismatch');
+    if (!dest.endsWith('.tgz')) { fs.writeFileSync(dest, FAKE); return; }
+    const src = fs.mkdtempSync(path.join(os.tmpdir(), 'liveplay-cf-'));
+    fs.writeFileSync(path.join(src, 'cloudflared'), FAKE);
+    require('child_process').execFileSync('tar', ['-czf', dest, '-C', src, 'cloudflared']);
+    fs.rmSync(src, { recursive: true, force: true });
+  };
+  const cfDir = path.join(dir, 'cloudflared');
+  const versions = () => fs.readdirSync(cfDir).filter((n) => /^\d{4}\./.test(n));
+  const lastCheckedDaysAgo = (days) => {
+    const f = path.join(cfDir, 'current.json');
+    fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, 'utf-8')), checkedAt: Date.now() - days * 864e5 }));
+  };
   const out = path.join(dir, 'runs.jsonl');
   process.env.FAKE_OUT = out;
   const runs = () => (fs.existsSync(out) ? fs.readFileSync(out, 'utf-8').trim().split('\n').filter(Boolean).map(JSON.parse) : []);
 
   const quiet = { warn() {}, log() {} };
   let serverInfo = { local: true, port };
-  const make = (rel = release) => new TunnelManager({
-    dir, release: rel, safeStorage: fakeSafeStorage, powerSaveBlocker: blocker,
+  const make = () => new TunnelManager({
+    dir, fetchRelease, download, safeStorage: fakeSafeStorage, powerSaveBlocker: blocker,
     getServer: () => serverInfo, log: quiet,
   });
 
@@ -181,13 +194,15 @@ async function managerTests() {
   process.env.TUNNEL_TOKEN = 'someone-elses';
   const t = make();
   check('off by default', t.snapshot().status, 'off');
-  check('verified pin reported', t.snapshot().verified, true);
+  check('nothing fetched before it is started', gh.asked, 0);
   const seen = [];
   t.on('status', (x) => seen.push([x.status, x.url]));
   await t.start();
   await until(() => t.snapshot().status === 'online');
   check('quick tunnel online at its address', t.snapshot().url, 'https://quick-run-1.trycloudflare.com');
   check('no address shown before it is connected', seen.some(([st, u]) => st !== 'online' && u), false);
+  check('downloaded from Cloudflare', gh.downloads[0].startsWith('https://github.com/cloudflare/cloudflared/releases/download/2026.1.0/'), true);
+  check('version reported', t.snapshot().version, '2026.1.0');
   check('points at the audio server', runs().at(-1).argv.slice(-2), ['--url', `http://127.0.0.1:${port}`]);
   check('ignores any user config', runs().at(-1).argv.includes('--config'), true);
   check('no token handed over', runs().at(-1).token, null);
@@ -333,11 +348,41 @@ async function managerTests() {
   check('needs host and token', t3.snapshot().error, 'namedIncomplete');
   await t3.stop();
 
-  const t4 = make({ version, sha256: {} });
-  await t4.setConfig({ hostname: 'remote.example.org', token });
+  // cloudflared's version is its own, not LivePlay's
+  const t4 = make();
+  await t4.setConfig({ mode: 'quick' });
+  const cycle = async () => { await t4.start(); await until(() => ['online', 'error'].includes(t4.snapshot().status)); const s = t4.snapshot(); await t4.stop(); return s; };
+  gh.release = { version: '2026.2.0', sha256: sha };
+  gh.asked = 0;
+  check('checked today: the same version', (await cycle()).version, '2026.1.0');
+  check('and not asked again', gh.asked, 0);
+  lastCheckedDaysAgo(2);
+  gh.fail = 'check';
+  check('no answer: runs what it has', [(await cycle()).status, t4.snapshot().version], ['online', '2026.1.0']);
+  gh.fail = 'download';
+  check('a bad download: runs what it has', [(await cycle()).status, t4.snapshot().version], ['online', '2026.1.0']);
+  gh.fail = '';
+  gh.release.sha256 = '';
+  check('no checksum: not taken', (await cycle()).version, '2026.1.0');
+  gh.release.sha256 = sha;
   await t4.start();
-  check('nothing runs without a pinned checksum', t4.snapshot().error, 'unverified');
+  await until(() => t4.snapshot().status === 'online');
+  check('updated on start', t4.snapshot().version, '2026.2.0');
+  check('the old copy is removed', versions(), ['2026.2.0']);
+  gh.release = { version: '2026.3.0', sha256: sha };
+  lastCheckedDaysAgo(2);
+  t4.proc.kill();
+  await until(() => t4.snapshot().status === 'restarting');
+  await until(() => t4.snapshot().status === 'online');
+  check('a crash restarts the same version', t4.snapshot().version, '2026.2.0');
   await t4.stop();
+
+  fs.rmSync(cfDir, { recursive: true });
+  gh.fail = 'check';
+  check('first use offline is explained', (await cycle()).error, 'download');
+  gh.fail = '';
+  gh.release.sha256 = '';
+  check('nothing runs without a checksum', (await cycle()).error, 'unverified');
 
   server.close();
   fs.rmSync(dir, { recursive: true, force: true });

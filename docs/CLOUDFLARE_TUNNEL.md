@@ -5,7 +5,7 @@ A [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/
 | | [A. LivePlay runs it](#a-liveplay-runs-the-tunnel) | [B. You run `cloudflared`](#b-you-run-cloudflared-yourself) |
 |---|---|---|
 | For | A show computer with the desktop app | A server without the app, such as a rack server |
-| `cloudflared` | Downloaded and checked by LivePlay | Installed and updated by you |
+| `cloudflared` | Downloaded, checked and updated by LivePlay | Installed and updated by you |
 | Runs | While the desktop app is open | As a system service, also after a reboot |
 | Host name goes in | **Away from the venue** | **Extra host names** |
 | QR code for the internet address | Yes | No, open or bookmark the address |
@@ -48,10 +48,12 @@ The desktop app and the audio server run on the same computer.
 3. Under **Away from the venue**, choose the kind of tunnel:
    - **Quick tunnel**: nothing to enter.
    - **My own tunnel and domain**: enter the host name and the token, and click **Save**. The token is stored encrypted with the computer's keychain.
-4. Click **Start tunnel**. On first use LivePlay downloads `cloudflared` and runs it only if its checksum matches the one pinned in the app.
+4. Click **Start tunnel**. On first use LivePlay downloads the latest `cloudflared` from Cloudflare's GitHub releases and runs it only if its checksum matches the one published there.
 5. Scan the QR code with the phone and sign in.
 
 The tunnel stops when LivePlay quits, even if the audio server keeps running, and starts again with LivePlay, a quick tunnel with a new address. While it runs, the computer does not go to sleep.
+
+`cloudflared` is updated separately from LivePlay. When you start the tunnel or LivePlay starts it, it looks for a newer version, at most once a day. If that fails, the copy already on the computer is used. A tunnel that restarts by itself is never updated, so nothing changes in the middle of a show. Start the tunnel once before the show, while there is time to react.
 
 The audio server has to know the address. LivePlay tells it, but with accounts on it can only do so while an administrator is signed in to the desktop app.
 

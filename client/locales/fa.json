@@ -1805,7 +1805,7 @@
     "reason": {
       "remoteMode": "The tunnel only runs next to this computer's own audio server (Local mode).",
       "namedIncomplete": "Enter the host name and the token first.",
-      "unverified": "This LivePlay build has no checksum for cloudflared, so it will not run it.",
+      "unverified": "There is no checksum for this cloudflared version, so LivePlay will not run it.",
       "unsupported": "Cloudflare offers no cloudflared for this computer.",
       "download": "cloudflared could not be downloaded. Check the internet connection.",
       "badToken": "Cloudflare refused the token. Copy it again from the dashboard.",

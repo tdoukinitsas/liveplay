@@ -20,10 +20,13 @@
 // pipe up and tells the server the tunnel's host name (PATCH /api/remote
 // {tunnelHost}), which the server needs for its Host allow-list.
 //
-// cloudflared itself is downloaded on first use from Cloudflare's GitHub
-// releases and checked against the SHA-256 pinned in cloudflared-release.json
-// (written by scripts/update-cloudflared.js). Nothing runs that does not match.
-// Kept in userData, one folder per version.
+// cloudflared itself comes from Cloudflare's GitHub releases, not with
+// LivePlay, and its version does not depend on LivePlay's: starting the tunnel
+// looks for the latest release, at most once a day, and checks the download
+// against the SHA-256 GitHub lists for it. Nothing runs that does not match.
+// With no answer, or a failed download, the copy already here is used. A
+// restart after a crash never updates, so nothing changes mid-show. Kept in
+// userData, one folder per version.
 //
 // It is a child of the app: it stops when LivePlay quits and starts again
 // when LivePlay starts if it was on. While it runs the computer is kept awake
@@ -45,6 +48,8 @@ const { spawn, execFile } = require('child_process');
 const { EventEmitter } = require('events');
 
 const DOWNLOAD_BASE = 'https://github.com/cloudflare/cloudflared/releases/download';
+const LATEST_RELEASE = 'https://api.github.com/repos/cloudflare/cloudflared/releases/latest';
+const UPDATE_CHECK_MS = 24 * 60 * 60 * 1000;
 
 // Release asset per platform. Windows on ARM runs the x64 build (Cloudflare
 // ships no arm64 Windows binary).
@@ -61,19 +66,52 @@ function assetKey(platform, arch) {
   return `${platform}-${arch}`;
 }
 
-// What to download for this computer, or null if Cloudflare has nothing.
-function assetFor(release, platform, arch) {
-  const key = assetKey(platform, arch);
-  const file = ASSETS[key];
-  if (!file || !release || !release.version) return null;
-  return {
-    key,
-    file,
-    url: `${DOWNLOAD_BASE}/${release.version}/${file}`,
-    sha256: (release.sha256 && release.sha256[key]) || '',
-    archive: file.endsWith('.tgz'),
-    exe: platform === 'win32' ? 'cloudflared.exe' : 'cloudflared',
-  };
+// This computer's release asset, or null if Cloudflare has nothing for it.
+function assetFor(platform, arch) {
+  const file = ASSETS[assetKey(platform, arch)];
+  if (!file) return null;
+  return { file, archive: file.endsWith('.tgz'), exe: platform === 'win32' ? 'cloudflared.exe' : 'cloudflared' };
+}
+
+// { version, sha256 } of `file` in GitHub's answer about a release. The hash
+// is the one GitHub computed for the asset, else the one Cloudflare lists in
+// the release notes ("cloudflared-linux-amd64: 0123…"), else ''. Null when it
+// is not a release with that file. The version becomes a folder name and part
+// of a URL, so only Cloudflare's own form (2026.12.0) is taken.
+function parseRelease(json, file) {
+  const version = String(json?.tag_name || '');
+  if (!/^\d{4}\.\d{1,2}\.\d{1,4}$/.test(version)) return null;
+  const asset = (Array.isArray(json.assets) ? json.assets : []).find((a) => a?.name === file);
+  if (!asset) return null;
+  const digest = /^sha256:([0-9a-f]{64})$/i.exec(String(asset.digest || ''));
+  let sha256 = digest ? digest[1] : '';
+  if (!sha256) {
+    for (const m of String(json.body || '').matchAll(/(cloudflared-[\w.-]+)\s*:\s*([0-9a-f]{64})\b/gi)) {
+      if (m[1] === file) sha256 = m[2];
+    }
+  }
+  return { version, sha256: sha256.toLowerCase() };
+}
+
+function fetchLatestRelease(file, { timeoutMs = 10000 } = {}) {
+  return new Promise((resolve, reject) => {
+    const req = https.get(LATEST_RELEASE, {
+      headers: { 'User-Agent': 'LivePlay', Accept: 'application/vnd.github+json' }, timeout: timeoutMs,
+    }, (res) => {
+      if (res.statusCode !== 200) { res.resume(); reject(new Error(`release check: HTTP ${res.statusCode}`)); return; }
+      let body = '';
+      res.setEncoding('utf8');
+      res.on('data', (c) => { body += c; if (body.length > 4e6) req.destroy(new Error('release check: answer too long')); });
+      res.on('error', reject);
+      res.on('end', () => {
+        let release = null;
+        try { release = parseRelease(JSON.parse(body), file); } catch { /* below */ }
+        if (release) resolve(release); else reject(new Error(`release check: no usable release with ${file}`));
+      });
+    });
+    req.on('error', reject);
+    req.on('timeout', () => req.destroy(new Error('release check timed out')));
+  });
 }
 
 // The quick tunnel's address, from the box cloudflared logs it in
@@ -212,15 +250,18 @@ function execFileP(cmd, args) {
 // ---------------------------------------------------------------------
 class TunnelManager extends EventEmitter {
   // dir           userData folder for binaries and the config
-  // release       contents of cloudflared-release.json
   // safeStorage   Electron safeStorage (token encryption)
   // powerSaveBlocker  Electron powerSaveBlocker (optional)
   // getServer     () => ({ local: bool, port: number }) — the audio server
-  constructor({ dir, release, safeStorage, powerSaveBlocker, getServer,
-                platform = process.platform, arch = process.arch, log = console } = {}) {
+  // fetchRelease, download  stand-ins for tests
+  constructor({ dir, safeStorage, powerSaveBlocker, getServer,
+                platform = process.platform, arch = process.arch, log = console,
+                fetchRelease = fetchLatestRelease, download = downloadVerified } = {}) {
     super();
     this.dir = dir;
-    this.release = release;
+    this.fetchRelease = fetchRelease;
+    this.download = download;
+    this.lookForUpdate = true;
     this.safeStorage = safeStorage;
     this.powerSaveBlocker = powerSaveBlocker;
     this.getServer = getServer;
@@ -236,7 +277,7 @@ class TunnelManager extends EventEmitter {
     this.blockerId = null;
     this.lines = [];
     this.state = { status: 'off', url: null, host: null, error: null, progress: null, serverSynced: false,
-                   warning: null };
+                   warning: null, version: null };
     this.warningTimer = null;
   }
 
@@ -273,8 +314,7 @@ class TunnelManager extends EventEmitter {
   }
 
   snapshot() {
-    return { ...this.state, config: this.publicConfig(), version: this.release?.version || null,
-             verified: !!assetFor(this.release, this.platform, this.arch)?.sha256 };
+    return { ...this.state, config: this.publicConfig(), version: this.state.version || this._installed()?.version || null };
   }
 
   _canEncrypt() {
@@ -323,6 +363,7 @@ class TunnelManager extends EventEmitter {
     this.config.enabled = true;
     this._writeConfig();
     this.attempt = 0;
+    this.lookForUpdate = true;
     await this._run();
     return this.snapshot();
   }
@@ -556,34 +597,82 @@ class TunnelManager extends EventEmitter {
   }
 
   // ---- cloudflared on disk ---------------------------------------------
-  async _ensureBinary() {
-    const asset = assetFor(this.release, this.platform, this.arch);
-    if (!asset) throw Object.assign(new Error(`no cloudflared for ${this.platform}-${this.arch}`), { code: 'unsupported' });
-    if (!/^[0-9a-f]{64}$/i.test(asset.sha256)) {
-      throw Object.assign(new Error(`cloudflared ${this.release.version} has no pinned checksum for ${asset.key}; run scripts/update-cloudflared.js`), { code: 'unverified' });
-    }
-    const home = path.join(this.dir, 'cloudflared', this.release.version);
-    const bin = path.join(home, asset.exe);
-    const stamp = path.join(home, '.verified');
-    if (fs.existsSync(bin) && fs.existsSync(stamp) &&
-        fs.readFileSync(stamp, 'utf-8').trim() === asset.sha256.toLowerCase()) return bin;
+  _home(version) { return path.join(this.dir, 'cloudflared', version); }
 
-    fs.mkdirSync(home, { recursive: true });
-    const download = path.join(home, asset.file);
-    this._set({ status: 'downloading', progress: 0, error: null });
-    await downloadVerified(asset.url, download, asset.sha256, {
-      onProgress: (p) => this._set({ progress: Math.round(p * 100) / 100 }),
-    });
-    if (asset.archive) {
-      await execFileP('tar', ['-xzf', download, '-C', home]);
-      fs.rmSync(download, { force: true });
-    } else if (download !== bin) {
-      fs.renameSync(download, bin);
+  // The copy that would run: { version, sha256, checkedAt, bin }, or null.
+  _installed() {
+    const asset = assetFor(this.platform, this.arch);
+    if (!asset) return null;
+    try {
+      const c = JSON.parse(fs.readFileSync(path.join(this.dir, 'cloudflared', 'current.json'), 'utf-8'));
+      if (!/^[\d.]+$/.test(c.version)) return null;
+      const bin = path.join(this._home(c.version), asset.exe);
+      return this._verified(c, bin) ? { version: c.version, sha256: c.sha256, checkedAt: Number(c.checkedAt) || 0, bin } : null;
+    } catch { return null; }
+  }
+
+  // Written only after the download matched its checksum.
+  _verified({ version, sha256 }, bin) {
+    try {
+      return fs.existsSync(bin) && !!sha256 &&
+        fs.readFileSync(path.join(this._home(version), '.verified'), 'utf-8').trim() === sha256;
+    } catch { return false; }
+  }
+
+  async _ensureBinary() {
+    const asset = assetFor(this.platform, this.arch);
+    if (!asset) throw Object.assign(new Error(`no cloudflared for ${this.platform}-${this.arch}`), { code: 'unsupported' });
+    const have = this._installed();
+    const age = have ? Date.now() - have.checkedAt : Infinity;
+    if (have && (!this.lookForUpdate || (age >= 0 && age < UPDATE_CHECK_MS))) return this._use(have);
+    try {
+      const release = await this.fetchRelease(asset.file);
+      if (!/^[0-9a-f]{64}$/.test(release.sha256)) {
+        throw Object.assign(new Error(`cloudflared ${release.version} has no published checksum`), { code: 'unverified' });
+      }
+      return this._use(await this._install(asset, release));
+    } catch (e) {
+      if (!have) throw e;
+      this.log.warn(`[tunnel] no cloudflared update (${e.message}); using ${have.version}`);
+      return this._use(have);
     }
-    if (this.platform !== 'win32') fs.chmodSync(bin, 0o755);
-    fs.writeFileSync(stamp, asset.sha256.toLowerCase());
-    this._set({ progress: null });
+  }
+
+  _use({ version, bin }) {
+    this.lookForUpdate = false;
+    this._set({ version, progress: null });
     return bin;
+  }
+
+  async _install(asset, release) {
+    const root = path.join(this.dir, 'cloudflared');
+    const home = this._home(release.version);
+    const bin = path.join(home, asset.exe);
+    if (!this._verified(release, bin)) {
+      fs.rmSync(home, { recursive: true, force: true });
+      fs.mkdirSync(home, { recursive: true });
+      const file = path.join(home, asset.file);
+      this._set({ status: 'downloading', progress: 0, error: null, version: release.version });
+      await this.download(`${DOWNLOAD_BASE}/${release.version}/${asset.file}`, file, release.sha256, {
+        onProgress: (p) => this._set({ progress: Math.round(p * 100) / 100 }),
+      });
+      if (asset.archive) {
+        await execFileP('tar', ['-xzf', file, '-C', home]);
+        fs.rmSync(file, { force: true });
+      } else if (file !== bin) {
+        fs.renameSync(file, bin);
+      }
+      if (this.platform !== 'win32') fs.chmodSync(bin, 0o755);
+      fs.writeFileSync(path.join(home, '.verified'), release.sha256);
+    }
+    const current = path.join(root, 'current.json');
+    fs.writeFileSync(`${current}.tmp`, JSON.stringify({ ...release, checkedAt: Date.now() }, null, 2));
+    fs.renameSync(`${current}.tmp`, current);
+    for (const d of fs.readdirSync(root, { withFileTypes: true })) {
+      if (!d.isDirectory() || d.name === release.version || !/^\d{4}\.\d+\.\d+$/.test(d.name)) continue;
+      try { fs.rmSync(path.join(root, d.name), { recursive: true, force: true }); } catch { /* in use: next time */ }
+    }
+    return { version: release.version, bin };
   }
 
   // ---- misc -----------------------------------------------------------
@@ -612,6 +701,7 @@ module.exports = {
   ASSETS,
   assetKey,
   assetFor,
+  parseRelease,
   parseQuickTunnelUrl,
   isConnectedLine,
   ingressServiceFor,

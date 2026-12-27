@@ -1812,7 +1812,7 @@
     "reason": {
       "remoteMode": "Der Tunnel läuft nur neben dem eigenen Audio-Server dieses Rechners (Lokal-Modus).",
       "namedIncomplete": "Erst Hostname und Token eingeben.",
-      "unverified": "Dieser LivePlay-Build hat keine Prüfsumme für cloudflared und startet es deshalb nicht.",
+      "unverified": "Für diese cloudflared-Version gibt es keine Prüfsumme, deshalb startet LivePlay sie nicht.",
       "unsupported": "Cloudflare bietet für diesen Rechner kein cloudflared an.",
       "download": "cloudflared konnte nicht geladen werden. Prüfe die Internetverbindung.",
       "badToken": "Cloudflare hat das Token abgelehnt. Kopiere es erneut aus dem Dashboard.",

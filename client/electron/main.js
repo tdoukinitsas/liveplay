@@ -984,11 +984,8 @@ let tunnel = null;
 
 function tunnelManager() {
   if (tunnel) return tunnel;
-  let release = null;
-  try { release = require('./cloudflared-release.json'); } catch { /* no pin: start() reports it */ }
   tunnel = new TunnelManager({
     dir: app.getPath('userData'),
-    release,
     safeStorage,
     powerSaveBlocker,
     getServer: () => {
