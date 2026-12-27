@@ -19,7 +19,7 @@ The standalone server binds to `0.0.0.0:4480` by default. HTTP and WebSocket sha
 
 ## Data directory
 
-The server writes `liveplay.json`, `users.json`, `outputs.json`, `prefs/`, `logs/` and its crash records to one data directory, chosen by `--data-dir <path>`, then `LIVEPLAY_DATA_DIR`, then the executable's own folder if it is writable. When it is not (the Linux `.deb` under `/opt`, the AppImage, a per-machine Windows install) the server uses a per-user directory instead, copying any `liveplay.json`, `users.json` or `outputs.json` it finds beside the executable the first time:
+The server writes `liveplay.json`, `users.json`, `outputs.json`, `prefs/`, `logs/` and its crash records to one data directory, chosen by `--data-dir <path>`, then `LIVEPLAY_DATA_DIR`, then the executable's own folder. Two kinds of server use a per-user directory instead: one whose own folder is not writable (the Linux `.deb` under `/opt`, the AppImage, a per-machine Windows install), and one that is part of an installed app, because an update replaces that folder. The first time, it copies any `liveplay.json`, `users.json`, `outputs.json`, `secret.key` and `prefs/` it finds beside the executable. The per-user directories are:
 
 | Platform | Per-user data directory |
 |---|---|

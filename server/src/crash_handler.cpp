@@ -20,6 +20,7 @@
 // ============================================================================
 #include "liveplay/crash_handler.hpp"
 #include "liveplay/logger.hpp"
+#include "liveplay/util/unicode_path.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -54,6 +55,9 @@
 #  include <fcntl.h>
 #  include <unistd.h>
 #  include <sys/types.h>
+#  if defined(__linux__)
+#    include <sys/syscall.h>
+#  endif
 #  include <sys/wait.h>
 #endif
 
@@ -68,12 +72,18 @@ std::filesystem::path g_crash_log_dir;   // fallback if no project dir is set
 std::once_flag        g_install_flag;
 std::atomic<bool>     g_in_handler{false};
 
+// How long a relaunched server waits before it binds. One number for every
+// way of relaunching: too short, and it finds the port still held by the
+// corpse that spawned it, then exits, and the show stays down.
+constexpr int kRestartDelayMs = 5000;
+
 constexpr std::size_t kPathBuf = 4096;
 constexpr std::size_t kArgBuf  = 8192;
 constexpr std::size_t kUuidBuf = 256;
 
 char g_exe_path[kPathBuf]     = {};
 char g_restart_args[kArgBuf]  = {};
+char g_exe_quoted[kPathBuf]   = {};   // g_exe_path as a POSIX shell must see it
 char g_project_dir[kPathBuf]  = {};
 // Where the resume record goes. Set from main() to the server data directory;
 // empty means "beside the executable", where it used to live.
@@ -138,7 +148,7 @@ void refresh_log_dir() {
     std::error_code ec;
     fs::path dir;
     if (g_project_dir[0] != '\0') {
-        dir = fs::path{g_project_dir} / "logs";
+        dir = util::utf8_to_path(g_project_dir) / "logs";
     } else if (!g_crash_log_dir.empty()) {
         dir = g_crash_log_dir;
     } else {
@@ -159,6 +169,45 @@ std::filesystem::path resolve_crash_log_path() {
     return dir / ("liveplay-crash-" + timestamp_for_filename() + "-" +
                   std::to_string(current_pid()) + ".log");
 }
+
+#if !defined(_WIN32)
+// In the forked child, before it becomes the new server: let go of what it
+// inherits from the crashed one, and wait for that to be gone.
+// Async-signal-safe.
+//
+// The open files include the listening socket: the new server then found its
+// own port "already in use" and exited, so the show stayed down. And the signal
+// that got us here is blocked while its handler runs, which outlives exec: the
+// new server's next crash would have skipped the handler altogether.
+//
+// The crashed process keeps the port until it has really gone, and writing its
+// core dump can take longer than any fixed delay. When it goes, this child is
+// handed to another parent.
+void take_over_from(pid_t crashed) {
+    sigset_t none;
+    sigemptyset(&none);
+    ::sigprocmask(SIG_SETMASK, &none, nullptr);
+    bool closed = false;
+#  if defined(__linux__) && defined(SYS_close_range)
+    closed = ::syscall(SYS_close_range, 3u, ~0u, 0u) == 0;
+#  endif
+    if (!closed) {
+        long limit = ::sysconf(_SC_OPEN_MAX);
+        if (limit < 0 || limit > 65536) limit = 65536;   // it can be over a billion
+        for (int fd = 3; fd < static_cast<int>(limit); ++fd) ::close(fd);
+    }
+
+    // nanosleep rather than sleep() so the delay keeps its millisecond
+    // resolution if it is ever changed to something that is not a whole second.
+    struct timespec ts{};
+    ts.tv_sec  = kRestartDelayMs / 1000;
+    ts.tv_nsec = static_cast<long>(kRestartDelayMs % 1000) * 1'000'000L;
+    ::nanosleep(&ts, nullptr);
+    ts.tv_sec  = 0;
+    ts.tv_nsec = 250'000'000L;
+    for (int i = 0; i < 480 && ::getppid() == crashed; ++i) ::nanosleep(&ts, nullptr);  // 2 min
+}
+#endif
 
 // Minimal JSON string escaper — safe to call from the crash handler.
 std::string json_escape(const char* s) {
@@ -360,14 +409,6 @@ void emit_crash_report(const std::string& reason, const std::string& trace) {
     // 4. Relaunch the server, then exit so the OS releases our listening port.
     //    We spawn immediately and the *new* instance waits before binding — by
     //    which point we're gone.
-    //
-    //    How long it waits is one decision, and it used to be written twice in
-    //    two different units: 5000 on the Windows command line and 5 in the
-    //    POSIX child's sleep. Two spellings of the same number is how they end
-    //    up different, and this particular number is load-bearing — too short
-    //    and the relaunched server finds the port still held by the corpse that
-    //    spawned it, then exits, and the show stays down.
-    constexpr int kRestartDelayMs = 5000;
 #if defined(_WIN32)
     if (g_exe_path[0] != '\0') {
         std::string cmd = std::string{"\""} + g_exe_path + "\"";
@@ -389,18 +430,14 @@ void emit_crash_report(const std::string& reason, const std::string& trace) {
     }
 #else
     if (g_exe_path[0] != '\0') {
-        const pid_t pid = ::fork();
+        const pid_t self = ::getpid();
+        const pid_t pid  = ::fork();
         if (pid == 0) {
             // No --start-delay-ms here: the fork IS the new instance, so it
-            // takes the same wait directly rather than asking for it. nanosleep
-            // rather than sleep() so the delay keeps its millisecond resolution
-            // if it is ever changed to something that is not a whole second.
-            struct timespec ts{};
-            ts.tv_sec  = kRestartDelayMs / 1000;
-            ts.tv_nsec = static_cast<long>(kRestartDelayMs % 1000) * 1'000'000L;
-            ::nanosleep(&ts, nullptr);
+            // takes the same wait directly rather than asking for it.
+            take_over_from(self);
             if (g_restart_args[0] != '\0') {
-                std::string cmd = std::string{g_exe_path} + " " + g_restart_args;
+                std::string cmd = std::string{g_exe_quoted} + " " + g_restart_args;
                 ::execl("/bin/sh", "sh", "-c", cmd.c_str(), nullptr);
             } else {
                 ::execl(g_exe_path, g_exe_path, nullptr);
@@ -552,13 +589,14 @@ void async_signal_crash(const char* reason) {
     // Relaunch: fork a child that waits then re-execs; the parent returns and
     // the caller re-raises the signal so the OS frees our listening port.
     if (g_exe_path[0]) {
+        const pid_t self  = ::getpid();
         const pid_t child = ::fork();
         if (child == 0) {
-            ::sleep(5);
+            take_over_from(self);
             if (g_restart_args[0]) {
                 char cmd[kArgBuf + kPathBuf + 8];
                 AsBuf cb{cmd, sizeof(cmd), 0}; cmd[0] = '\0';
-                as_append(cb, g_exe_path); as_append(cb, " "); as_append(cb, g_restart_args);
+                as_append(cb, g_exe_quoted); as_append(cb, " "); as_append(cb, g_restart_args);
                 ::execl("/bin/sh", "sh", "-c", cmd, static_cast<char*>(nullptr));
             } else {
                 ::execl(g_exe_path, g_exe_path, static_cast<char*>(nullptr));
@@ -706,6 +744,16 @@ void set_crash_exe_info(const std::string& exe_path,
                         const std::string& restart_args) {
     std::strncpy(g_exe_path,      exe_path.c_str(),     kPathBuf - 1);
     std::strncpy(g_restart_args,  restart_args.c_str(), kArgBuf  - 1);
+    std::strncpy(g_exe_quoted,    shell_quote(exe_path).c_str(), kPathBuf - 1);
+}
+
+std::string shell_quote(const std::string& s) {
+    std::string out = "'";
+    for (const char c : s) {
+        if (c == '\'') out += "'\\''";
+        else           out += c;
+    }
+    return out + "'";
 }
 
 void set_crash_resume_file(const std::string& resume_file) {
@@ -716,7 +764,10 @@ void set_crash_resume_file(const std::string& resume_file) {
 void set_crash_project_dir(const std::string& project_dir) {
     std::strncpy(g_project_dir, project_dir.c_str(), kPathBuf - 1);
     g_project_dir[kPathBuf - 1] = '\0';
-    refresh_log_dir();
+    // Called every couple of seconds from the main loop: a path this system
+    // can't spell costs the project its crash-log folder, not its server.
+    try { refresh_log_dir(); }
+    catch (const std::exception& e) { Logger::warn("crash-log folder: {}", e.what()); }
 }
 
 void update_crash_resume_state(const std::string& project_file,

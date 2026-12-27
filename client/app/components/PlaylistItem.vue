@@ -693,6 +693,7 @@ const handleDelete = () => {
   if (requestDeleteFromButton(props.item.uuid)) return;
   if (confirm(t('actions.confirmDelete', { name: props.item.displayName }))) {
     removeItem(props.item.uuid);
+    useProject().saveProject();
   }
 };
 
@@ -749,9 +750,11 @@ const handleDragLeave = () => {
 
 const handleDrop = (e: DragEvent) => {
   e.preventDefault();
-  e.stopPropagation();
-
   dragPosition.value = null;
+  // Audio files from the desktop are the playlist's to import, wherever on it
+  // they are let go.
+  if (e.dataTransfer?.files.length) return;
+  e.stopPropagation();
 
   // Rows are read-only in Show Mode — no reordering or import drops.
   if (showMode.value) return;

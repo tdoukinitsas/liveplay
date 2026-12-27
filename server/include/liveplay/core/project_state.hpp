@@ -22,6 +22,7 @@
 
 #include "liveplay/audio/engine.hpp"
 #include "liveplay/audio/types.hpp"
+#include "liveplay/core/duck_ledger.hpp"
 #include "liveplay/core/output_map.hpp"
 #include "liveplay/events/events.hpp"
 
@@ -454,6 +455,10 @@ public:
     // derived on load rather than stored (and a project mailed to another
     // machine therefore names no directory on this one).
     bool save(const std::filesystem::path& path) const;
+private:
+    // One save at a time: they share a temporary file.
+    mutable std::mutex save_mutex_;
+public:
 
     // Replace state from an in-memory JSON document. Same semantics as load.
     // `from_disk`: the document was read from a show file on this machine, so
@@ -1578,15 +1583,16 @@ private:
     void poll_preview();
 
     // ---- Sequencer: server-side auto-advance, crossfade, ducking restore ----
-    struct DuckedEntry {
-        audio::CueId cue_id;
-        float        original_gain_db;
-        // How long the level takes to come back (#78: duckFadeOut).
-        std::chrono::milliseconds release = audio::PlaybackItem::kDefaultGainRamp;
-    };
-    // Bring every cue a ducker held down back to where it was, each over
-    // its entry's release time. Engine calls only; takes no locks.
-    void restore_ducked(const std::vector<DuckedEntry>& ducked);
+    // The level of every cue a `duck-others` cue is holding down. Has its own
+    // lock, and never takes ours, so it may be called under either of them.
+    DuckLedger ducks_{
+        [this](const audio::CueId& cue) -> std::optional<float> {
+            const auto pi = engine_.find_cue_shared(cue);
+            return pi ? std::optional<float>{pi->gain_db()} : std::nullopt;
+        },
+        [this](const audio::CueId& cue, float db, std::chrono::milliseconds ramp) {
+            if (const auto pi = engine_.find_cue_shared(cue)) pi->set_gain_db(db, ramp);
+        }};
     struct SequencedItem {
         std::string              uuid;
         audio::CueId             cue_id;
@@ -1618,7 +1624,9 @@ private:
         // Never armed alongside a crossfade or Start Next, which overlap the
         // next cue on purpose. Disables the seamless pre-roll for this item.
         double                   advance_delay_sec    = 0.0;
-        std::vector<DuckedEntry> ducked;
+        // This play's holds on the cues it ducked, if it did. 0 = none, or
+        // already handed to a pending action to release.
+        DuckLedger::Token        duck_token = 0;
         // Event system (#84). The item's events, snapshotted at play_item and
         // refreshed by update_item. "time" events use absolute file seconds
         // (like start_next_time) and are scheduled a little ahead by the

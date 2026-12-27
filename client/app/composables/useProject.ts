@@ -1192,10 +1192,15 @@ export const useProject = () => {
       const path = projectFilePathRef.value ||
                    `${currentProject.value.folderPath}/${currentProject.value.name}.liveplay`;
       const res = await server.saveProjectTo(path, docSnapshot);
-      if (res?.ok) hasUnsavedChanges.value = false;
-      return !!res?.ok;
+      if (!res?.ok) throw new Error('the server did not save the project');
+      hasUnsavedChanges.value = false;
+      return true;
     } catch (error) {
       console.error('Error saving project:', error);
+      // With autosave on, nobody is watching for this: say so, and let closing
+      // the show or the app ask about the edits rather than drop them.
+      hasUnsavedChanges.value = true;
+      if (useLiveplayServer().connected) useImportNotice().showNotice(t('project.saveFailed'));
       return false;
     }
   };
@@ -1547,6 +1552,7 @@ export const useProject = () => {
       deleteCartItems(uuids);
     } else {
       for (const u of uuids) removeItem(u);
+      saveProject();
     }
     selectedItems.value.clear();
     selectedItem.value = null;
@@ -1599,7 +1605,7 @@ export const useProject = () => {
     deleteDialogVisible.value = false;
     if (_deleteOnlyUuid) {
       if (_deleteContext === 'cart') deleteCartItems([_deleteOnlyUuid]);
-      else removeItem(_deleteOnlyUuid);
+      else { removeItem(_deleteOnlyUuid); saveProject(); }
     }
     _deleteOnlyUuid = null;
   };
@@ -2028,7 +2034,9 @@ export const useProject = () => {
                       const uuid = patch.item_uuid;
                       void itemAddsSent
                         .then(() => server().updateProjectItem(uuid, autoPatch))
-                        .catch(e => console.warn('[useProject] auto-process sync failed:', e));
+                        .catch(e => console.warn('[useProject] auto-process sync failed:', e))
+                        // The import's own save went out before this trim.
+                        .then(() => saveProject());
                     }
                   }
                 }
@@ -2426,20 +2434,22 @@ export const useProject = () => {
   const cancelRepair  = () => { _repairPromiseResolve?.(false); _repairPromiseResolve = null; };
 
   // Guard a project-leaving action (New / Open / Close). Resolves true when
-  // it's safe to proceed, false when the user cancels. When autosave is on or
-  // nothing is pending, it's a no-op that proceeds immediately. Otherwise it
-  // pops the unsaved-changes modal and acts on the choice: "save" force-saves
-  // first, "discard" proceeds without saving, "cancel" aborts.
-  const confirmUnsavedChanges = (): Promise<boolean> => {
-    if (autoSaveEnabled.value || !hasUnsavedChanges.value) return Promise.resolve(true);
+  // it's safe to proceed, false when the user cancels. When nothing is unsaved
+  // it proceeds immediately. Otherwise it pops the unsaved-changes modal and
+  // acts on the choice: "save" force-saves first (and aborts if that fails, so
+  // the edits stay open), "discard" proceeds without saving, "cancel" aborts.
+  const confirmUnsavedChanges = async (): Promise<boolean> => {
+    // An autosave still waiting goes out first. If it can't be written, the
+    // edit is unsaved after all.
+    await flushPendingSave();
+    if (!hasUnsavedChanges.value) return true;
     unsavedDialogVisible.value = true;
     return new Promise<boolean>((resolve) => {
       _unsavedPromiseResolve = async (choice) => {
         unsavedDialogVisible.value = false;
         _unsavedPromiseResolve = null;
         if (choice === 'cancel') { resolve(false); return; }
-        if (choice === 'save') { await saveProject({ force: true }); }
-        resolve(true);
+        resolve(choice === 'save' ? await saveProject({ force: true }) : true);
       };
     });
   };
