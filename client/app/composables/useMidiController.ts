@@ -462,10 +462,16 @@ export const useMidiController = () => {
 
   /**
    * Save config to main process.
+   *
+   * Sent as a plain copy: Electron can't clone Vue's reactive proxies, so
+   * passing config.value itself threw and nothing was ever saved (#99).
    */
   const saveConfig = async () => {
-    if (import.meta.client && window.electronAPI) {
-      await window.electronAPI.writeMidiConfig(config.value);
+    if (!import.meta.client || !window.electronAPI) return;
+    try {
+      await window.electronAPI.writeMidiConfig(JSON.parse(JSON.stringify(config.value)));
+    } catch (err) {
+      console.error('[MIDI] Failed to save the MIDI settings:', err);
     }
   };
 

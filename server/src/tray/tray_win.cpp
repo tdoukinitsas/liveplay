@@ -125,6 +125,7 @@ void show_console() {
     SetConsoleOutputCP(CP_UTF8);
     enable_vt(STD_OUTPUT_HANDLE);
     enable_vt(STD_ERROR_HANDLE);
+    Logger::disable_console_selection();
     Logger::set_color_enabled(true);
     SetConsoleTitleW(L"LivePlay Server");
 

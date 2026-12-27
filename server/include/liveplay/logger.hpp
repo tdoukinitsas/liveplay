@@ -45,6 +45,13 @@ public:
 
     // Globally disable colors (for piping into files, log aggregators, etc.).
     static void set_color_enabled(bool enabled);
+#if defined(_WIN32)
+    // In the classic console a click starts a selection, and Windows then holds
+    // up every write to the window until it is dismissed. A thread writing a
+    // log line waits with the log's lock held, and GO, Stop and the sequencer
+    // all log. Selecting text still works from the window's Edit > Mark.
+    static void disable_console_selection();
+#endif
 
     // Set the minimum level that will be emitted (default: Info; Debug below).
     static void set_min_level(LogLevel level);

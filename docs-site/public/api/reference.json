@@ -15,7 +15,7 @@
         "ok": true,
         "name": "liveplay-server"
       },
-      "notes": "",
+      "notes": "A caller on the server's own machine also gets pid, the server's process id. Since 2.6.1.",
       "errors": [
         [
           "500",
@@ -2898,8 +2898,8 @@
           "channels",
           "integer",
           "No",
-          "2",
-          "Requested channel count."
+          "Ignored",
+          "Accepted for older clients. A device always opens at its own channel count."
         ]
       ],
       "request": {},
@@ -8805,6 +8805,13 @@
             "Yes",
             "-",
             "File position."
+          ],
+          [
+            "manual",
+            "boolean",
+            "Conditional",
+            "Absent",
+            "true with transport 0 or 3 when the cue was stopped by request; absent when it came to its own end. Since 2.6.1."
           ]
         ],
         "example": {
