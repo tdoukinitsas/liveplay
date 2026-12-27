@@ -556,12 +556,8 @@ async function runQuitFlow() {
       const choice = await askQuitUnsaved();
       if (choice === 'cancel') return;
       if (choice === 'save') {
-        try {
-          await saveProject({ force: true });
-        } catch (e) {
-          console.error('[quit] save failed, aborting quit:', e);
-          return;
-        }
+        // saveProject has already told the user why.
+        if (!(await saveProject({ force: true }))) return;
       }
     }
 
@@ -605,25 +601,49 @@ const pendingLpaImportReady = useState<string | null>('liveplay:pendingLpaImport
 watch(pendingLpaImportReady, async (lpaPath) => {
   if (!lpaPath) return;
   pendingLpaImportReady.value = null; // consume
-  try {
-    const result = await (window as any).electronAPI.readAudioFile(lpaPath);
-    if (!result?.success || !result.data) {
-      console.error('Failed to read .lpa:', result?.error);
-      return;
-    }
-    const bytes = new Uint8Array(result.data);
-    const name  = lpaPath.split(/[\\/]/).pop() || 'import.lpa';
-    pendingArchiveBlob.value      = new File([bytes], name);
-    pendingArchiveBlobName.value  = name;
-    importServerPickerStage.value = 'destination';
-    importServerPickerOpen.value  = true;
-  } catch (error) {
-    console.error('Failed to open .lpa file:', error);
-  }
+  await chooseLocalArchive(lpaPath);
 });
 
-function startImportFlow() {
+function clearPendingArchive() {
+  pendingArchiveOnServer.value = '';
+  pendingArchiveBlob.value     = null;
+  pendingArchiveBlobName.value = '';
+}
+
+function importFailed(error: unknown) {
+  console.error('Import failed:', error);
+  useImportNotice().showNotice(
+    t('importProgress.failed', { error: (error as any)?.message ?? String(error) }));
+}
+
+// An .lpa on this computer: hand it over, then ask where on the server it goes.
+async function chooseLocalArchive(lpaPath: string) {
+  clearPendingArchive();
+  // A server on this machine reads it where it is. Archives run to gigabytes,
+  // and only a server elsewhere needs the bytes sent.
+  if (useLiveplayServer().isLocalServer) {
+    pendingArchiveOnServer.value = lpaPath;
+  } else {
+    try {
+      const result = await (window as any).electronAPI.readAudioFile(lpaPath);
+      if (!result?.success || !result.data) throw new Error(result?.error || lpaPath);
+      const name = lpaPath.split(/[\\/]/).pop() || 'import.lpa';
+      pendingArchiveBlob.value     = new File([result.data], name);
+      pendingArchiveBlobName.value = name;
+    } catch (error) {
+      importFailed(error);
+      return;
+    }
+  }
+  importServerPickerStage.value = 'destination';
+  importServerPickerOpen.value  = true;
+}
+
+async function startImportFlow() {
+  // The imported show replaces the open one.
+  if (currentProject.value && !(await confirmUnsavedChanges())) return;
   const server = useLiveplayServer();
+  clearPendingArchive();
   importServerPickerStage.value = 'archive';
   if (server.isLocalServer) {
     importServerPickerOpen.value = true;
@@ -644,17 +664,7 @@ async function onImportChoice(choice: 'server' | 'client') {
   // it should be extracted.
   const lpaPath = await (window as any).electronAPI.showOpenArchiveDialog();
   if (!lpaPath) return;
-  const result = await (window as any).electronAPI.readAudioFile(lpaPath);
-  if (!result?.success || !result.data) {
-    console.error('Failed to read .lpa:', result?.error);
-    return;
-  }
-  const bytes = new Uint8Array(result.data);
-  const name  = lpaPath.split(/[\\/]/).pop() || 'import.lpa';
-  pendingArchiveBlob.value     = new File([bytes], name);
-  pendingArchiveBlobName.value = name;
-  importServerPickerStage.value = 'destination';
-  importServerPickerOpen.value  = true;
+  await chooseLocalArchive(lpaPath);
 }
 
 async function onImportServerPickerPick(serverPath: string) {
@@ -691,8 +701,7 @@ async function onImportServerPickerPick(serverPath: string) {
     }
     progressModal.value.percentage = 100;
     if (result.projectFiles.length === 0) {
-      console.error('No .liveplay file in archive');
-      return;
+      throw new Error('no .liveplay file in the archive');
     }
     if (result.projectFiles.length > 1) {
       availableProjects.value = result.projectFiles;
@@ -702,12 +711,10 @@ async function onImportServerPickerPick(serverPath: string) {
       await openProject(`${result.extractPath}/${result.projectFiles[0]}`);
     }
   } catch (e) {
-    console.error('Import failed:', e);
+    importFailed(e);
   } finally {
     setTimeout(() => { progressModal.value.visible = false; }, 300);
-    pendingArchiveOnServer.value = '';
-    pendingArchiveBlob.value     = null;
-    pendingArchiveBlobName.value = '';
+    clearPendingArchive();
   }
 }
 

@@ -13,7 +13,7 @@ import type { ProjectSettings } from '~/types/project';
 
 export const useProjectSettings = () => {
   const server = useLiveplayServer();
-  const { currentProject } = useProject();
+  const { currentProject, saveProject } = useProject();
 
   const settings = computed<ProjectSettings>(
     () => ((currentProject.value as any)?.settings ?? {}) as ProjectSettings
@@ -29,6 +29,8 @@ export const useProjectSettings = () => {
     } catch (e) {
       console.warn('[settings] patch failed:', e);
     }
+    // The PATCH reaches the server's copy, not the file.
+    void saveProject();
   }
 
   return { settings, applyPatch };

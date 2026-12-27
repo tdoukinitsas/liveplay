@@ -514,7 +514,7 @@
           "text": "Spectacolele din 2.5 se deschid neschimbate. După ce un spectacol este salvat în 2.6, păstrați-l pe 2.6 sau mai nou: LivePlay 2.5 i-ar pierde filele, paginile cart și conexiunile."
         }
       },
-      "fixes": "evenimente și conexiuni mai fiabile, redare care nu se mai blochează când lipsesc fișiere, importuri care nu suprascriu niciodată fișierul altui cue, scurtături de tastatură care nu mai interferează cu ferestrele pop-up și editoarele, taste de cart pe care Companion le declanșează corect pe fiecare pagină, build-uri macOS corectate (acum macOS 13.3 sau mai nou), o fereastră care încape lângă alte aplicații, culori de accent mai clare și o pagină de Setări mai ordonată, cu setările grupate pe teme, o descriere sub fiecare și o insignă care arată cui aparține."
+      "fixes": "evenimente și conexiuni mai fiabile, redare care nu se mai blochează când lipsesc fișiere, importuri care nu suprascriu niciodată fișierul altui cue, scurtături de tastatură care nu mai interferează cu ferestrele pop-up și editoarele, taste de cart pe care Companion le declanșează corect pe fiecare pagină, build-uri macOS corectate (acum macOS 13.3 sau mai nou), o fereastră care încape lângă alte aplicații, culori de accent mai clare și o pagină de Setări mai ordonată, cu setările grupate pe teme, o descriere sub fiecare și o insignă care arată cui aparține. 2.6.1 repară setările MIDI care nu se salvau, ieșirile care redau pe canale greșite sau rămâneau mute după deconectare, muzica ce rămânea încet după ducking, conturile și setările ieșirilor pierdute la actualizare și pictogramele fișierelor pe Windows și Linux."
     },
     "v25": {
       "title": "Un mixer adevărat.",

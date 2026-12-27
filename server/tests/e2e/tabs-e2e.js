@@ -109,7 +109,9 @@ async function waitLoaded() {
        JSON.stringify(r.body.limits));
     osc.length = 0;
     await post('/api/project/items/old-1/play');
-    await sleep(900);
+    // The first cue after a start can be late: a sound service that has been
+    // idle may play out up to two seconds of silence first.
+    for (let i = 0; i < 30 && !started('old-2'); i++) await sleep(100);
     ok('its running order still works', started('old-1') && started('old-2'), osc.join(' '));
     osc.length = 0;
     r = await post('/api/transport/cart/0/play');

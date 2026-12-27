@@ -214,6 +214,14 @@ public:
         return fade_out_completed_.exchange(false, std::memory_order_acq_rel);
     }
 
+    // True while this play is ending, or has ended, because something asked it
+    // to stop (Stop, Stop All, a stop trigger) rather than by reaching its end
+    // or being crossfaded out. Clients need the difference: "cue to continue"
+    // starts the next cue when a pass finishes, and must not when it is stopped.
+    [[nodiscard]] bool stop_requested() const noexcept {
+        return stop_requested_.load(std::memory_order_acquire);
+    }
+
     // Current target gain in dB. Used by the sequencer to snapshot a
     // cue's gain before ducking so it can be restored afterward.
     float gain_db() const noexcept;
@@ -397,6 +405,8 @@ private:
     // See take_fade_out_completed(). Set by render_block(), cleared by play()
     // and stop_now().
     std::atomic<bool> fade_out_completed_{false};
+    // See stop_requested(). Set by stop(), cleared by play().
+    std::atomic<bool> stop_requested_{false};
 
     // LTC generator (optional). Built fresh whenever LTC config changes.
     std::unique_ptr<LTCGenerator> ltc_;

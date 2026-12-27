@@ -8,7 +8,7 @@ export interface Credit {
 
 // scripts/version.js rewrites this line when the version is bumped. The value
 // fetched from public/package.json below is the one CI stamps at deploy time.
-const version = ref('2.6.0');
+const version = ref('2.6.1');
 // In the bundle rather than fetched, so the prerendered pages name everyone.
 const contributors = ref<Credit[]>(Object.values(contributorData.contributors));
 let loaded = false;

@@ -215,6 +215,8 @@ async function pickAndUpload() {
   if (localPaths.length === 0) return;
 
   uploading.value = true;
+  let uploaded = 0;
+  let failed = '';
   try {
     for (let i = 0; i < localPaths.length; ++i) {
       const lp = localPaths[i];
@@ -223,18 +225,19 @@ async function pickAndUpload() {
 
       // Read raw bytes through Electron, then wrap as a File for fetch().
       // (This avoids needing the renderer to have direct disk access.)
-      // readAudioFile returns the binary as a number[]; readFile would
-      // try to decode utf8 and corrupt audio payloads.
+      // readAudioFile returns the raw bytes; readFile would try to decode
+      // utf8 and corrupt audio payloads.
       const result = await api.readAudioFile(lp);
       if (!result?.success || !result.data) {
         console.warn('[import] readAudioFile failed for', lp, result?.error);
+        failed = `${basename(lp)}: ${result?.error ?? ''}`;
         continue;
       }
-      const bytes = new Uint8Array(result.data);
-      const file = new File([bytes], basename(lp));
+      const file = new File([result.data], basename(lp));
 
       const out = await server.uploadFile(file, basename(lp));
       if (out?.saved?.length) {
+        ++uploaded;
         for (const savedPath of out.saved) {
           // An identical file comes back as the path already on the server,
           // which may be in this list from an earlier upload.
@@ -247,7 +250,9 @@ async function pickAndUpload() {
         }
       }
     }
-    uploadStatus.value = t('importAudio.uploadedCount', { count: localPaths.length });
+    uploadStatus.value = failed
+      ? t('importAudio.uploadFailed', { error: failed })
+      : t('importAudio.uploadedCount', { count: uploaded });
   } catch (e: any) {
     uploadStatus.value = t('importAudio.uploadFailed', { error: e?.message ?? e });
   } finally {

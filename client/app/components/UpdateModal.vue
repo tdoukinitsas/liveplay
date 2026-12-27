@@ -214,10 +214,13 @@ const handleOpenDownloadPage = async () => {
   }
 };
 
-const handleInstall = () => {
-  if (import.meta.client && window.electronAPI) {
-    window.electronAPI.installUpdate();
-  }
+const { confirmUnsavedChanges } = useProject();
+const handleInstall = async () => {
+  if (!import.meta.client || !window.electronAPI) return;
+  // Installing closes the app without its usual questions, so ask first. This
+  // window goes away for that; the update stays ready for when LivePlay quits.
+  emit('close');
+  if (await confirmUnsavedChanges()) window.electronAPI.installUpdate();
 };
 
 const handleCancel = () => {

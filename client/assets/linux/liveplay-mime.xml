@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  File types LivePlay registers on Linux. Installed to /usr/share/mime/packages
+  by the .deb and .rpm, and carried in the AppImage.
+
+  This is ours rather than electron-builder's because the one it generates sets
+  the icon to x-office-document, so projects showed the office suite's icon
+  (issue #98). The icons named here are in assets/icons/linux-mimetypes.
+
+  Each is named as the generic icon as well. Without that, GNOME looks for our
+  icon and "application-x-generic" together in its own theme, finds only the
+  second, and shows a blank page without ever reaching our icon in hicolor.
+-->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-liveplay">
+    <comment>LivePlay Project File</comment>
+    <icon name="application-x-liveplay"/>
+    <generic-icon name="application-x-liveplay"/>
+    <glob pattern="*.liveplay"/>
+  </mime-type>
+  <mime-type type="application/x-liveplay-archive">
+    <comment>LivePlay Project Archive</comment>
+    <icon name="application-x-liveplay-archive"/>
+    <generic-icon name="application-x-liveplay-archive"/>
+    <glob pattern="*.lpa"/>
+  </mime-type>
+</mime-info>

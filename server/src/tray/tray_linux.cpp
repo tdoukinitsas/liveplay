@@ -24,6 +24,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <clocale>
 #include <cstdlib>
 #include <fstream>
 #include <mutex>
@@ -246,7 +247,11 @@ int run(Options opts, std::function<int()> body) {
         Logger::info("--silent: no tray icon ({}); running headless.", why);
         return body();
     }
-    if (!s.api.gtk_init_check(nullptr, nullptr)) {
+    const bool have_display = s.api.gtk_init_check(nullptr, nullptr);
+    // GTK switches the whole process to the desktop's locale. In one that writes
+    // decimals with a comma, an OSC value of 0.75 would then be read as 0.
+    std::setlocale(LC_NUMERIC, "C");
+    if (!have_display) {
         Logger::info("--silent: no display to put a tray icon on; running headless.");
         return body();
     }
