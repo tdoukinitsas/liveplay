@@ -65,6 +65,7 @@ The `debug` preset writes to `server/build-debug`. The root `server:configure` c
 | Phone mixer fader (law, relative drag, scroll vs. drag) | `node client/tests/phone-mixer-tests.mjs` |
 | Phone-remote tunnel (cloudflared output, host names, pinned checksums, start/stop/restart against a stand-in) | `node client/tests/tunnel-tests.js` |
 | Pin a new cloudflared release (downloads every platform's binary and writes its SHA-256) | `node client/scripts/update-cloudflared.js [version]` |
+| Faders go finer as the finger strays sideways | `node client/tests/scrub-rate-tests.mjs` |
 | Server unit suites | Configure with `-DLIVEPLAY_BUILD_TESTS=ON`, build, then run CTest |
 | Audio integration | [E2E guide](../server/tests/e2e/README.md); many suites require an audio device |
 | Documentation site | `npm run generate` from `docs-site/` |

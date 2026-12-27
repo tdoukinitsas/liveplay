@@ -40,9 +40,10 @@ eq(F.snapDb(99, MIN, MAX), 12, 'clamped to the top');
 
 // 288 px of track for 72 dB: 0.25 dB a pixel.
 eq(F.dragDb(-10, 40, 288, MIN, MAX), 0, '40 px right is +10 dB');
-eq(F.dragDb(-10, -400, 288, MIN, MAX), -60, 'dragging past the end stops at the floor');
+eq(F.snapDb(F.dragDb(-10, -400, 288, MIN, MAX), MIN, MAX), -60, 'dragging past the end stops at the floor');
 eq(F.dragDb(-10, 0, 288, MIN, MAX), -10, 'no movement, no change');
-eq(F.dragDb(-10, 8, 288, MIN, MAX, true), -9.5, 'fine drag is a quarter as fast, 0.1 dB steps');
+eq(F.dragDb(-10, 8, 288, MIN, MAX, 0.25), -9.5, 'fine drag is a quarter as fast');
+eq(F.dragDb(F.dragDb(-10, 1, 288, MIN, MAX, 0.1), 1, 288, MIN, MAX, 0.1), -9.95, 'small fine moves add up');
 
 eq(F.gestureAxis(3, 2), 'undecided', 'a touch that has not moved yet');
 eq(F.gestureAxis(12, 3), 'fader', 'sideways takes the fader');

@@ -17,14 +17,14 @@ export function snapDb(db: number, minDb: number, maxDb: number, step = 0.5): nu
 }
 
 /**
- * The level after a relative drag of `dx` px on a track `trackPx` wide. The
- * finger moves the level by how far it travels, never to where it landed, so
- * touching a fader to scroll past it cannot jump the mix.
+ * The level after a relative drag of `dx` px on a track `trackPx` wide, at
+ * `rate` of full speed; not yet snapped, so fine moves add up. The finger moves
+ * the level by how far it travels, never to where it landed, so touching a
+ * fader to scroll past it cannot jump the mix.
  */
-export function dragDb(startDb: number, dx: number, trackPx: number,
-                       minDb: number, maxDb: number, fine = false): number {
-  const perPx = ((maxDb - minDb) / Math.max(1, trackPx)) * (fine ? 0.25 : 1);
-  return snapDb(startDb + dx * perPx, minDb, maxDb, fine ? 0.1 : 0.5);
+export function dragDb(fromDb: number, dx: number, trackPx: number,
+                       minDb: number, maxDb: number, rate = 1): number {
+  return fromDb + dx * ((maxDb - minDb) / Math.max(1, trackPx)) * rate;
 }
 
 /**
