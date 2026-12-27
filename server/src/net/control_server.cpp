@@ -1660,7 +1660,7 @@ void ControlServer::broadcast_loop() {
 
         // Fan out meters + cue_state events to all subscribed clients,
         // plus snapshots for any client still flagged as pending.
-        std::lock_guard lock{impl_->ws_mutex};
+        std::unique_lock lock{impl_->ws_mutex};
         const std::size_t tick_hz = std::max<std::size_t>(1, cfg_.meter_broadcast_hz);
         for (auto& [c, session] : impl_->ws_clients) {
             try {
@@ -1699,6 +1699,9 @@ void ControlServer::broadcast_loop() {
             }
             catch (...) { /* connection will be cleaned up by onclose */ }
         }
+        // Not while asleep: every message in and every patch out takes this
+        // lock, and would wait for the next tick, one after another.
+        lock.unlock();
 
         // Sleep to maintain the broadcast cadence (absolute deadline; see
         // next_tick comment above). After a long stall, re-anchor instead of
@@ -2492,9 +2495,10 @@ static std::string handle_ws_message(crow::websocket::connection& conn,
             }
         }
         else if (type == "remote_level") {
-            // A Remote fader or its mute: { controlId, db?, muted? }. Handed
-            // to RemoteLevels' writer and answered at once; every pane hears
-            // the result as remote_levels.
+            // A Remote fader or its mute: { controlId, db?, muted?, client?,
+            // seq? }. Handed to RemoteLevels' writer and answered at once;
+            // every pane hears the result as remote_levels, with the client's
+            // own seq in its acks.
             const std::string id = j.value("controlId", "");
             if (id.empty())
                 return json({{"type", "error"}, {"message", "remote_level: missing controlId"}}).dump();
@@ -2504,7 +2508,15 @@ static std::string handle_ws_message(crow::websocket::connection& conn,
             if (j.contains("muted") && j["muted"].is_boolean()) muted = j["muted"].get<bool>();
             if (!db && !muted)
                 return json({{"type", "error"}, {"message", "remote_level: nothing to set"}}).dump();
-            state.set_remote_level(id, db, muted);
+            std::string client;
+            std::int64_t seq = 0;
+            if (j.contains("client") && j["client"].is_string() &&
+                j.contains("seq") && j["seq"].is_number_integer()) {
+                client = j["client"].get<std::string>();
+                seq    = j["seq"].get<std::int64_t>();
+                if (client.size() > 64) client.clear();
+            }
+            state.set_remote_level(id, db, muted, client, seq);
         }
         else if (type == "remote_watch") {
             // { on }: this window opened or closed its Remote pane.

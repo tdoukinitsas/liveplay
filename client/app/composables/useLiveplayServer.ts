@@ -1924,7 +1924,7 @@ function createClient() {
     return await settleEventJob(await rest<{ ok: boolean; error?: string }>(
       `/api/project/remote/controls/${encodeURIComponent(id)}/fire`, { method: 'POST', body: '{}' }));
   }
-  function setRemoteLevel(controlId: string, value: { db?: number; muted?: boolean }) {
+  function setRemoteLevel(controlId: string, value: { db?: number; muted?: boolean; client?: string; seq?: number }) {
     wsSend({ type: 'remote_level', controlId, ...value });
   }
   /** This window shows a Remote pane (on) or no longer does (off). */

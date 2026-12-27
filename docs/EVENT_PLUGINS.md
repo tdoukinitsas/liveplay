@@ -172,6 +172,7 @@ If your action takes time to *start* (a TCP handshake, say), connect lazily on t
   "levels": [                        // optional: live faders for the Remote pane (section 4)
     { "id": "fader", "label": "Fader", "summary": "{strip}",
       "min": -90, "max": 10, "unit": "dB",
+      "maxFrom": "maxLevelDb",       // optional: a number field of the connection that caps it lower
       "mute": true,                  // true, false, or a field id: a mute button only when that field is filled in
       "feedback": true,              // read_levels() can read it back from the device
       "fields": [ Field, ... ] }     // which strip, which send: the values arrive as LevelTarget.options
@@ -280,7 +281,7 @@ LevelsRead read_levels(const json& connection, const std::vector<LevelTarget>& t
 
 `LevelTarget` is `{ kind, options }`: one of your `levels` ids, and the values of that kind's `fields` (placeholders are not substituted; there is no cue).
 
-- **`set_level`** is called while the operator drags, from the Remote service's one writer thread (never a lane), with only the latest value: older moves are dropped. `db` is already clamped to the kind's `min..max`; either argument may be missing. Send and return, without waiting for an answer. A running `Ramps` fade on the same level should give way: a zero-length `ramps_.start` on its key replaces it (the hand on the fader wins).
+- **`set_level`** is called while the operator drags, from the Remote service's one writer thread (never a lane), with only the latest value: older moves are dropped. `db` is already held under the connection's `maxFrom` field, when the kind names one; either argument may be missing. Send and return, without waiting for an answer. A running `Ramps` fade on the same level should give way: a zero-length `ramps_.start` on its key replaces it (the hand on the fader wins).
 - **`read_levels`** lets the pane follow a fader moved at the desk. It is called about four times a second while at least one Remote pane with a fader on your connection is open, and never otherwise. Return one `LevelValue{db, muted}` per target, in order; leave a value empty when the device didn't say, or set `error` when it didn't answer at all (the faders then show as offline). Keep the wait bounded, a few hundred ms. Only kinds declared `"feedback": true` are read; the others show what LivePlay last sent.
 
 Only connections the operator marked **Remote control** (`"remote": true`, section 9) are offered on the pane. The X Air plugin is the worked example (`fader`: a strip's fader and mute; `send`: a strip's send to a bus); the OSC plugin's `level` drives any address, scaled as a fader position, dB or linear gain, with no read-back. The routes (`PUT /api/project/remote`, `POST /api/project/remote/controls/<id>/fire`, `POST /api/project/remote/controls/<id>/level`) and the WebSocket messages (`remote_watch`, `remote_level`, doc_patch `remote_levels`, `remote_layout_changed`) are in the API reference.

@@ -64,6 +64,7 @@ The `debug` preset writes to `server/build-debug`. The root `server:configure` c
 | Playable formats agree (server, renderer, Electron dialog) | `node client/tests/audio-formats-tests.js` |
 | Which keys reach the transport from a focused control | `node client/tests/hotkey-guard-tests.js` |
 | Remote pane raster and fader taper | `node client/tests/remote-grid-tests.mjs` |
+| Remote faders stay where the finger left them | `node client/tests/remote-moves-tests.mjs` |
 | Phone remote in the browser (server address, Show Mode follow) | `node client/tests/phone-remote-tests.mjs` |
 | Phone mixer fader (law, relative drag, scroll vs. drag) | `node client/tests/phone-mixer-tests.mjs` |
 | Server unit suites | Configure with `-DLIVEPLAY_BUILD_TESTS=ON`, build, then run CTest |

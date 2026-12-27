@@ -9075,6 +9075,20 @@
             "One of",
             "-",
             "Mute state."
+          ],
+          [
+            "client",
+            "string",
+            "No",
+            "absent",
+            "This window's own name, up to 64 characters. With seq, numbers the move."
+          ],
+          [
+            "seq",
+            "integer",
+            "No",
+            "absent",
+            "Rising per client. Comes back in remote_levels acks once this move, or a later one, is dealt with."
           ]
         ],
         "example": {
@@ -10370,6 +10384,13 @@
             "No",
             "absent",
             "Control id → why a move was refused."
+          ],
+          [
+            "acks",
+            "object",
+            "No",
+            "absent",
+            "Control id → {client: seq}: the latest numbered move of each client these levels include."
           ],
           [
             "full",

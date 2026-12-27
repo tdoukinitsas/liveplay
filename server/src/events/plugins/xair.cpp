@@ -379,7 +379,7 @@ public:
             // The Remote pane's live faders (Plugin::set_level / read_levels).
             {"levels", json::array({
                 json{{"id", "fader"}, {"label", "Fader"}, {"summary", "{strip}"},
-                     {"min", kSilenceDb}, {"max", 10.0}, {"unit", "dB"},
+                     {"min", kSilenceDb}, {"max", 10.0}, {"maxFrom", "maxLevelDb"}, {"unit", "dB"},
                      {"mute", true}, {"feedback", true},
                      {"fields", json::array({
                          field("strip", "Strip", "enum",
@@ -387,7 +387,7 @@ public:
                                 {"required", true}}),
                      })}},
                 json{{"id", "send"}, {"label", "Send level"}, {"summary", "{strip} → {send}"},
-                     {"min", kSilenceDb}, {"max", 10.0}, {"unit", "dB"},
+                     {"min", kSilenceDb}, {"max", 10.0}, {"maxFrom", "maxLevelDb"}, {"unit", "dB"},
                      {"mute", false}, {"feedback", true},
                      {"fields", json::array({
                          field("strip", "From", "enum",

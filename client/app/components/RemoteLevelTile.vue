@@ -8,7 +8,7 @@
     The thumb moves RELATIVE to where the finger lands, never jumping to it: a
     thumb brushing the track on a phone in the dark must not slam a channel
     to +10 dB. While a hand is on it, values coming back from the desk are
-    ignored (they are this hand's own moves, a few frames late).
+    ignored; after that, until the server has the last move (useRemote).
   -->
   <div
     class="rl"
@@ -34,7 +34,7 @@
       :tabindex="editing || blocked ? -1 : 0"
       :aria-label="control.label || schema?.label || t('remote.fader')"
       :aria-valuemin="min"
-      :aria-valuemax="max"
+      :aria-valuemax="limit"
       :aria-valuenow="shownDb ?? undefined"
       :aria-valuetext="shownDb === undefined ? t('remote.levelUnknown') : `${formatDb(shownDb, min)} ${unit}`"
       :aria-orientation="horizontal ? 'horizontal' : 'vertical'"
@@ -85,11 +85,13 @@ const props = defineProps<{
 }>();
 
 const { t } = useLocalization();
-const { levels, offline, failed, levelSchemaOf, setLevel } = useRemote();
+const { levels, offline, failed, levelSchemaOf, levelMaxOf, setLevel, flushLevels } = useRemote();
 
 const schema = computed(() => levelSchemaOf(props.control));
 const min = computed(() => schema.value?.min ?? -90);
 const max = computed(() => schema.value?.max ?? 10);
+// The scale stays the desk's; the hand stops at the connection's limit.
+const limit = computed(() => levelMaxOf(props.control));
 const unit = computed(() => schema.value?.unit ?? 'dB');
 const horizontal = computed(() => (props.cellAspect ?? props.control.w / props.control.h) > 1.2);
 
@@ -108,16 +110,11 @@ const failure = computed(() => {
 });
 
 // ---- The value shown ---------------------------------------------------
-// While dragging, and a moment after, the hand's value; otherwise the desk's.
-const HOLD_MS = 600;
+// While dragging the hand's value, otherwise the desk's.
 const localDb = ref<number | undefined>(undefined);
 const dragging = ref(false);
-let holdUntil = 0;
-let holdTimer: ReturnType<typeof setTimeout> | null = null;
-const holding = ref(false);
 
-const shownDb = computed(() =>
-  dragging.value || holding.value ? localDb.value : live.value?.db);
+const shownDb = computed(() => (dragging.value ? localDb.value : live.value?.db));
 
 const travel = computed(() => (shownDb.value === undefined ? 0 : dbToTravel(shownDb.value, min.value, max.value)));
 const zeroTravel = computed(() => (min.value < 0 && max.value > 0 ? dbToTravel(0, min.value, max.value) : -1));
@@ -134,16 +131,9 @@ const zeroStyle = computed(() => (zeroTravel.value < 0 ? { display: 'none' } : h
   : { bottom: pct(zeroTravel.value) }));
 const tileStyle = computed(() => (props.control.color ? { '--rl-color': props.control.color } : undefined));
 
-function hold() {
-  holding.value = true;
-  holdUntil = Date.now() + HOLD_MS;
-  if (holdTimer) clearTimeout(holdTimer);
-  holdTimer = setTimeout(() => { if (Date.now() >= holdUntil) holding.value = false; }, HOLD_MS);
-}
-
 function send(db: number) {
-  const v = Math.min(max.value, Math.max(min.value, Math.round(db * 10) / 10));
-  if (v === localDb.value && (dragging.value || holding.value)) return;
+  const v = Math.min(limit.value, Math.max(min.value, Math.round(db * 10) / 10));
+  if (v === localDb.value && dragging.value) return;
   localDb.value = v;
   setLevel(props.control.id, { db: v });
 }
@@ -162,7 +152,7 @@ function onPointerDown(e: PointerEvent) {
   const length = Math.max(1, horizontal.value ? rect.width : rect.height);
   const startPos = horizontal.value ? e.clientX : e.clientY;
   // A fader nobody has heard from yet starts where it is drawn: at the bottom.
-  const startTravel = live.value?.db === undefined && localDb.value === undefined ? 0 : travel.value;
+  const startTravel = travel.value;
   localDb.value = shownDb.value ?? min.value;
   dragging.value = true;
   // Fine control: Shift (or a second finger's worth of care) at a tenth the rate.
@@ -176,7 +166,7 @@ function onPointerDown(e: PointerEvent) {
   const end = (ev: PointerEvent) => {
     if (ev.pointerId !== e.pointerId) return;
     dragging.value = false;
-    hold();
+    flushLevels();
     el.removeEventListener('pointermove', onMove);
     el.removeEventListener('pointerup', end);
     el.removeEventListener('pointercancel', end);
@@ -204,9 +194,7 @@ function onKey(e: KeyboardEvent) {
     default: return;
   }
   e.preventDefault();
-  localDb.value = now;
   send(next);
-  hold();
 }
 
 function toggleMute() {
@@ -214,7 +202,6 @@ function toggleMute() {
   setLevel(props.control.id, { muted: !(muted.value === true) });
 }
 
-onBeforeUnmount(() => { if (holdTimer) clearTimeout(holdTimer); });
 </script>
 
 <style scoped lang="scss">

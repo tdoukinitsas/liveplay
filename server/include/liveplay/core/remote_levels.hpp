@@ -20,8 +20,10 @@
 //     what LivePlay last sent.
 //
 // Frames are doc_patch "remote_levels": { levels: { <controlId>: { db?, muted? } },
-// offline: { <connectionId>: "why" } }. Only changed controls are listed;
-// `offline` is the whole current set whenever it changes.
+// offline: { <connectionId>: "why" }, acks: { <controlId>: { <client>: seq } } }.
+// Only changed controls are listed; `offline` is the whole current set whenever
+// it changes. `acks` names the last move of each client a write took in, so the
+// pane a move came from can tell its own late echoes from news.
 // ============================================================================
 #include "liveplay/events/plugin.hpp"
 
@@ -29,6 +31,7 @@
 
 #include <chrono>
 #include <condition_variable>
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <mutex>
@@ -52,6 +55,8 @@ public:
         json                 connection = json::object();
         events::LevelTarget  target;
         bool                 feedback = false;   // the kind declares "feedback": true
+        // The connection's own ceiling (the kind's "maxFrom"), when it has one.
+        std::optional<double> max_db;
     };
     // One control, for a write; nullopt and `why` when it can't be moved.
     using ResolveOne = std::function<std::optional<Ref>(const std::string& control_id, std::string& why)>;
@@ -67,8 +72,10 @@ public:
 
     void set_broadcaster(Broadcast cb);
 
-    // Move a control: `db`, `muted` or both. Returns at once.
-    void set(const std::string& control_id, std::optional<double> db, std::optional<bool> muted);
+    // Move a control: `db`, `muted` or both. Returns at once. A `client` that
+    // numbers its moves gets `seq` back in `acks` once this one is dealt with.
+    void set(const std::string& control_id, std::optional<double> db, std::optional<bool> muted,
+             const std::string& client = {}, std::int64_t seq = 0);
 
     // A client opened (true) or closed (false) a Remote pane. Counted; the
     // watcher runs while the count is above zero.
@@ -90,6 +97,7 @@ private:
     struct Pending {
         std::optional<double> db;
         std::optional<bool>   muted;
+        std::map<std::string, std::int64_t> acks;   // client → its latest move in here
     };
     struct Known {
         std::optional<double> db;

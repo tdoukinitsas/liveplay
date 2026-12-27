@@ -214,7 +214,7 @@ public:
         return r;
     }
 
-    // Move a live level now: `db` (already within the kind's min..max),
+    // Move a live level now: `db` (already under the kind's "maxFrom"),
     // `muted`, or both. Called often while a fader is dragged, from the
     // Remote service's one writer thread (never a lane), latest value first:
     // send and return, don't wait for an answer. A running fade on the same

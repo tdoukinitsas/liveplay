@@ -167,6 +167,8 @@ export interface LevelSchema {
   /** dB at the bottom and the top of the fader. */
   min: number;
   max: number;
+  /** The connection field that caps it lower, when filled in (a desk's max level). */
+  maxFrom?: string;
   unit?: string;
   /** true: it has a mute; a string: only while that field is filled in. */
   mute?: boolean | string;

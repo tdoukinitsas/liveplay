@@ -1679,7 +1679,8 @@ ProjectState::ProjectState(audio::AudioEngine& engine, OutputMap& outputs)
         auto& kinds = level_kinds_[schema.value("id", std::string{})];
         for (const auto& l : schema["levels"])
             if (l.is_object() && l.contains("id") && l["id"].is_string())
-                kinds[l["id"].get<std::string>()] = l.value("feedback", false);
+                kinds[l["id"].get<std::string>()] = {l.value("feedback", false),
+                                                     l.value("maxFrom", std::string{})};
     }
     remote_levels_ = std::make_unique<RemoteLevels>(
         [this](const std::string& id, std::string& why) -> std::optional<RemoteLevels::Ref> {
@@ -10653,7 +10654,11 @@ std::optional<RemoteLevels::Ref> ProjectState::remote_level_ref_locked(const jso
     ref.target.kind    = kind;
     ref.target.options = control.contains("options") && control["options"].is_object()
                              ? control["options"] : json::object();
-    ref.feedback       = kinds->second.at(kind);
+    const auto& schema = kinds->second.at(kind);
+    ref.feedback       = schema.feedback;
+    if (const auto cap = ref.connection.find(schema.max_from);
+        cap != ref.connection.end() && cap->is_number())
+        ref.max_db = cap->get<double>();
     return ref;
 }
 
@@ -10715,8 +10720,9 @@ events::Result ProjectState::fire_remote(const std::string& control_id) {
 }
 
 void ProjectState::set_remote_level(const std::string& control_id, std::optional<double> db,
-                                    std::optional<bool> muted) {
-    if (remote_levels_) remote_levels_->set(control_id, db, muted);
+                                    std::optional<bool> muted,
+                                    const std::string& client, std::int64_t seq) {
+    if (remote_levels_) remote_levels_->set(control_id, db, muted, client, seq);
 }
 
 json ProjectState::watch_remote_levels(bool on) {

@@ -306,6 +306,23 @@ function fakeMixer() {
        near(desk.values.get('/ch/01/mix/fader')?.value, dbToFader(-12)) && echoed && near(echoed.levels.vox.db, -12, 0.1),
        `${desk.values.get('/ch/01/mix/fader')?.value} ${JSON.stringify(frames).slice(0, 200)}`);
 
+    // A drag: numbered moves, of which the last one is confirmed with its value.
+    frames.length = 0;
+    for (let i = 1; i <= 10; i++) {
+      ws.send(JSON.stringify({ type: 'remote_level', controlId: 'vox', db: -12 - i, client: 'pane', seq: i }));
+    }
+    await sleep(400);
+    const acked = frames.filter(f => f.acks?.vox);
+    ok('the last of a run of moves is confirmed, with its value', acked.length > 0 &&
+       acked.at(-1).acks.vox.pane === 10 && near(acked.at(-1).levels.vox.db, -22, 0.1) &&
+       near(desk.values.get('/ch/01/mix/fader')?.value, dbToFader(-22)), JSON.stringify(acked).slice(0, 300));
+    frames.length = 0;
+    ws.send(JSON.stringify({ type: 'remote_level', controlId: 'vox', db: 8 }));
+    await sleep(400);
+    const capped = frames.filter(f => f.levels?.vox);
+    ok("over the connection's max level, the panes hear what the desk got", capped.length > 0 &&
+       capped.every(f => near(f.levels.vox.db, 0, 0.1) && !f.acks), JSON.stringify(capped).slice(0, 300));
+
     frames.length = 0;
     desk.answering = false;
     await sleep(1500);

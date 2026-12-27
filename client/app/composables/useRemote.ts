@@ -16,8 +16,10 @@
 //                    acquireWatch) and the socket asks again after a reconnect;
 //   * results      — the last press of each button, so its tile can flash.
 //
-// A fader move goes over the socket at most once per animation frame: a drag
-// is a stream, and the server keeps only the latest value of each fader too.
+// A fader move goes over the socket at most every SEND_MS: a drag is a stream,
+// and the server keeps only the latest value of each fader too. Until the
+// server confirms the last one, the fader shows this hand's value
+// (utils/remoteMoves.ts).
 // =====================================================================
 import type { Project } from '~/types/project';
 import type { EventConnection, LevelSchema, PluginSchema } from '~/types/events';
@@ -30,6 +32,7 @@ import {
   type RemoteLevelValue,
   type RemoteLimits,
 } from '~/types/remote';
+import { ACK_TIMEOUT_MS, RemoteMoves } from '~/utils/remoteMoves';
 
 export interface RemotePress {
   ok: boolean;
@@ -44,8 +47,13 @@ const PRESS_FLASH_MS = 900;
 
 let _wired = false;
 let _watchCount = 0;
-let _frame: number | null = null;
+// Smooth to the ear, and few enough that a weak WLAN keeps up with a drag.
+const SEND_MS = 40;
+let _sendTimer: ReturnType<typeof setTimeout> | null = null;
+let _lastSend = 0;
 const _pendingLevels = new Map<string, RemoteLevelValue>();
+const _moves = new RemoteMoves(Math.random().toString(36).slice(2, 12));
+let _expireTimer: ReturnType<typeof setTimeout> | null = null;
 
 export const useRemote = () => {
   const server = useLiveplayServer();
@@ -158,19 +166,40 @@ export const useRemote = () => {
   };
 
   // ---- Faders ----------------------------------------------------------
-  /** Move a fader or its mute. Shown here at once; sent once per frame. */
+  /** The lowest of the level's own maximum and its connection's. */
+  function levelMaxOf(control: RemoteControl): number {
+    const schema = levelSchemaOf(control);
+    const max = schema?.max ?? 10;
+    const cap = schema?.maxFrom ? connectionOf(control.connectionId)?.config?.[schema.maxFrom] : undefined;
+    return typeof cap === 'number' && Number.isFinite(cap)
+      ? Math.max(schema?.min ?? -90, Math.min(max, cap)) : max;
+  }
+
+  /** Send what is waiting now: the hand has left the fader. */
+  function flushLevels() {
+    if (_sendTimer) clearTimeout(_sendTimer);
+    _sendTimer = null;
+    if (!_pendingLevels.size) return;
+    _lastSend = Date.now();
+    for (const [id, v] of _pendingLevels) {
+      server.setRemoteLevel(id, { ...v, client: _moves.client, seq: _moves.sent(id, _lastSend) });
+    }
+    _pendingLevels.clear();
+    if (_expireTimer) clearTimeout(_expireTimer);
+    _expireTimer = setTimeout(() => {
+      // Nobody confirmed it: stop believing the hand and ask where it is.
+      if (_moves.expire(Date.now()) && _watchCount > 0 && server.connected) server.watchRemoteLevels(true);
+    }, ACK_TIMEOUT_MS + 50);
+  }
+
+  /** Move a fader or its mute. Shown here at once; sent at most every SEND_MS. */
   function setLevel(controlId: string, value: RemoteLevelValue) {
     levels.value = { ...levels.value, [controlId]: { ...levels.value[controlId], ...value } };
     _pendingLevels.set(controlId, { ..._pendingLevels.get(controlId), ...value });
-    if (_frame !== null) return;
-    const flush = () => {
-      _frame = null;
-      for (const [id, v] of _pendingLevels) server.setRemoteLevel(id, v);
-      _pendingLevels.clear();
-    };
-    _frame = typeof requestAnimationFrame === 'function'
-      ? requestAnimationFrame(flush)
-      : (setTimeout(flush, 16) as unknown as number);
+    if (_sendTimer) return;
+    const wait = _lastSend + SEND_MS - Date.now();
+    if (wait <= 0) flushLevels();
+    else _sendTimer = setTimeout(flushLevels, Math.min(wait, SEND_MS));
   }
 
   /**
@@ -191,10 +220,14 @@ export const useRemote = () => {
     server.onDocPatch((p: any) => {
       if (!p || p.op !== 'remote_levels') return;
       const patch = p as RemoteLevelsPatch;
+      _moves.confirm(patch.acks);
+      const mine = (id: string) => _pendingLevels.has(id) || _moves.isWaiting(id);
       if (patch.levels && typeof patch.levels === 'object') {
-        const next = patch.full ? {} : { ...levels.value };
+        const next = patch.full
+          ? Object.fromEntries(Object.entries(levels.value).filter(([id]) => mine(id)))
+          : { ...levels.value };
         for (const [id, v] of Object.entries(patch.levels)) {
-          if (v && typeof v === 'object') next[id] = { ...next[id], ...v };
+          if (!mine(id) && v && typeof v === 'object') next[id] = { ...next[id], ...v };
         }
         levels.value = next;
       }
@@ -210,11 +243,16 @@ export const useRemote = () => {
     // The server forgets a window's watch when its socket drops; ask again.
     watch(() => server.connected, (c) => {
       if (c && _watchCount > 0) server.watchRemoteLevels(true);
-      if (!c) offline.value = {};
+      if (!c) {
+        offline.value = {};
+        _moves.clear();
+      }
     });
 
     // Nothing of one show's faders means anything in the next.
     watch(() => currentProject.value?.folderPath, () => {
+      _moves.clear();
+      _pendingLevels.clear();
       levels.value = {};
       offline.value = {};
       failed.value = {};
@@ -237,11 +275,13 @@ export const useRemote = () => {
     pluginOf,
     connectionOf,
     levelSchemaOf,
+    levelMaxOf,
     blockedReason,
     saveLayout,
     fire,
     recentPress,
     setLevel,
+    flushLevels,
     acquireWatch,
     releaseWatch,
   };

@@ -1706,10 +1706,14 @@ private:
     // it outlives the dispatcher's threads.
     std::unique_ptr<events::Host>       event_host_;
     std::unique_ptr<events::Dispatcher> events_;
-    // Each plugin's live level kinds (schema "levels"): plugin → kind →
-    // "feedback". Read once, after the plugins are registered: schemas are
+    // Each plugin's live level kinds (schema "levels"): plugin → kind → what
+    // its schema says. Read once, after the plugins are registered: schemas are
     // rebuilt per call and the Remote watcher asks several times a second.
-    std::map<std::string, std::map<std::string, bool>> level_kinds_;
+    struct LevelKind {
+        bool        feedback = false;
+        std::string max_from;   // the connection field that caps it, or ""
+    };
+    std::map<std::string, std::map<std::string, LevelKind>> level_kinds_;
     // The Remote pane's faders. Declared after events_, so it is destroyed
     // first: its threads call into the plugins. stop_background_work stops it
     // before the dispatcher, for the same reason.
@@ -1789,9 +1793,10 @@ public:
     // when one fails (a desk that is off mustn't stop the lights); the result
     // names the first failure. Only through connections marked `remote`.
     events::Result fire_remote(const std::string& control_id);
-    // Move a level control (Remote fader). Returns at once (RemoteLevels).
+    // Move a level control (Remote fader). Returns at once (RemoteLevels::set).
     void set_remote_level(const std::string& control_id, std::optional<double> db,
-                          std::optional<bool> muted);
+                          std::optional<bool> muted,
+                          const std::string& client = {}, std::int64_t seq = 0);
     // A client opened (true) or closed (false) a Remote pane. Opening returns
     // the full remote_levels frame for that client; closing returns null.
     json watch_remote_levels(bool on);

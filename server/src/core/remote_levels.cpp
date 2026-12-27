@@ -5,6 +5,7 @@
 
 #include "liveplay/logger.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <set>
 
@@ -47,7 +48,7 @@ void RemoteLevels::set_broadcaster(Broadcast cb) {
 }
 
 void RemoteLevels::set(const std::string& control_id, std::optional<double> db,
-                       std::optional<bool> muted) {
+                       std::optional<bool> muted, const std::string& client, std::int64_t seq) {
     if (control_id.empty() || (!db && !muted)) return;
     if (db && !std::isfinite(*db)) return;
     {
@@ -58,6 +59,7 @@ void RemoteLevels::set(const std::string& control_id, std::optional<double> db,
         // doesn't cancel a mute press that is still waiting, or the reverse.
         if (db) p.db = db;
         if (muted) p.muted = muted;
+        if (!client.empty()) p.acks[client] = seq;
     }
     writer_cv_.notify_one();
 }
@@ -128,29 +130,35 @@ void RemoteLevels::writer_loop() {
             if (stop_) return;
             batch.swap(pending_);
         }
-        json levels = json::object(), failed = json::object();
-        for (const auto& [id, p] : batch) {
+        json levels = json::object(), failed = json::object(), acks = json::object();
+        for (auto& [id, p] : batch) {
             std::string why;
             const auto ref = one_(id, why);
             events::Result r;
             if (!ref || !ref->plugin) {
                 r = events::Result::fail(why.empty() ? "this control can't be moved" : why);
             } else {
+                // What the device will be given is what the panes are told.
+                if (p.db && ref->max_db) p.db = std::min(*p.db, *ref->max_db);
                 try { r = ref->plugin->set_level(ref->connection, ref->target, p.db, p.muted); }
                 catch (const std::exception& e) { r = events::Result::fail(e.what()); }
             }
+            if (!p.acks.empty()) acks[id] = p.acks;
+            std::lock_guard lock{mutex_};
             if (!r.ok) {
                 Logger::debug("Remote: '{}' not moved: {}", id, r.error);
                 failed[id] = r.error;
+                // Back to where it is, on the pane that moved it.
+                if (const auto k = known_.find(id); k != known_.end()) levels[id] = value_json(k->second);
                 continue;
             }
-            std::lock_guard lock{mutex_};
             merge_locked(id, p.db, p.muted, /*from_write=*/true);
             levels[id] = value_json(known_[id]);
         }
         if (!levels.empty() || !failed.empty()) {
             json frame{{"levels", std::move(levels)}};
             if (!failed.empty()) frame["failed"] = std::move(failed);
+            if (!acks.empty()) frame["acks"] = std::move(acks);
             emit(std::move(frame));
         }
     }

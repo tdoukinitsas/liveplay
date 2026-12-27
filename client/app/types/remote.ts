@@ -84,12 +84,14 @@ export interface RemoteLevelValue {
 /**
  * doc_patch `remote_levels`. `levels` are changes, unless `full` says this is
  * every level at once (the answer to remote_watch). `offline`, when present,
- * is the whole set of connections that stopped answering, with why.
+ * is the whole set of connections that stopped answering, with why. `acks` are
+ * the moves these levels include (utils/remoteMoves.ts).
  */
 export interface RemoteLevelsPatch {
   op: 'remote_levels';
   levels?: Record<string, RemoteLevelValue>;
   offline?: Record<string, string>;
   failed?: Record<string, string>;
+  acks?: Record<string, Record<string, number>>;
   full?: boolean;
 }
