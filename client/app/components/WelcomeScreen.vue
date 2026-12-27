@@ -232,7 +232,7 @@ import { version as buildVersion } from '~~/package.json';
 import ServerFilePickerModal from './ServerFilePickerModal.vue';
 import { IN_BROWSER } from '~/composables/useLiveplayServer';
 
-const { createNewProject, openProject, tryRejoinExistingProject } = useProject();
+const { createNewProject, openProject, openServerUnreachable, tryRejoinExistingProject } = useProject();
 const { t } = useLocalization();
 const server = useLiveplayServer();
 
@@ -392,7 +392,7 @@ onMounted(async () => {
       stage.value = 'project';
       nextTick(async () => {
         const ok = await openProject(welcomeOpenPath!);
-        if (!ok) alert(t('welcome.openProjectFailed'));
+        if (!ok) alert(openFailedText(welcomeOpenPath!));
       });
     } else if (welcomeIntent === 'new' || welcomeIntent === 'open') {
       try { sessionStorage.removeItem('liveplay:welcomeIntent'); } catch {}
@@ -450,7 +450,7 @@ async function handlePendingFileOpen(p: { path: string; kind: 'liveplay' | 'lpa'
       if (!(await ensureLocalServer())) { stage.value = 'mode'; return; }
       const ok = await openProject(p.path);
       if (!ok) {
-        connectionError.value = t('welcome.connectionFailed');
+        connectionError.value = openFailedText(p.path);
         stage.value = 'mode';
       }
       // On success openProject sets currentProject and this screen unmounts.
@@ -735,6 +735,14 @@ function recentProjectStartPath(): string {
   return first?.folderPath || (first?.path ? projectFolder(first.path) : '');
 }
 
+// What to say when openProject failed. A server that never answered says
+// nothing about the file, so the file is not blamed for it.
+function openFailedText(path: string, failed = t('welcome.openProjectFailed')): string {
+  return openServerUnreachable.value
+    ? t('welcome.openServerUnreachable', { path, url: server.serverUrl })
+    : failed;
+}
+
 async function openRecentProject(project: RecentProject) {
   if (!project.path) return;
 
@@ -742,7 +750,7 @@ async function openRecentProject(project: RecentProject) {
 
   if (!ok) {
     console.warn('[welcome] failed to open recent project:', project.path);
-    alert(t('welcome.openRecentFailed', { path: project.path }));
+    alert(openFailedText(project.path, t('welcome.openRecentFailed', { path: project.path })));
   }
 }
 
@@ -786,7 +794,7 @@ const onPickerPick = async (fullPath: string) => {
     if (!ok) alert(t('welcome.createProjectFailed'));
   } else {
     const ok = await openProject(fullPath);
-    if (!ok) alert(t('welcome.openProjectFailed'));
+    if (!ok) alert(openFailedText(fullPath));
   }
 };
 
@@ -833,7 +841,7 @@ if (import.meta.client && (window as any).electronAPI) {
   (window as any).electronAPI.onMenuOpenRecentProject(async (_e: any, projectPath: string) => {
     if (stage.value !== 'project' || !projectPath) return;
     const ok = await openProject(projectPath);
-    if (!ok) alert(t('welcome.openProjectFailed'));
+    if (!ok) alert(openFailedText(projectPath));
   });
 }
 </script>

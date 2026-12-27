@@ -8,6 +8,7 @@ Run these commands from the repository root. The Node helpers resolve repository
 | `npm run build:clean` | [build-clean.js](build-clean.js) | Remove build outputs and rebuild; retain `server/build/vcpkg_installed/` |
 | `npm run server:build` | [build-server.js](build-server.js) | Configure/build with `vs2022` on Windows or `default` elsewhere |
 | `npm run dev` | [ensure-server.js](ensure-server.js) | Build a missing server binary, then start client development |
+| `npm run dev:fresh` | [ensure-server.js](ensure-server.js) | The same, replacing a server left running by an earlier session |
 | `npm run server:run -- <args>` | [run-server.js](run-server.js) | Find and run the server, forwarding arguments and stdio |
 | `npm run build:electron` | [build-server-app-mac.js](build-server-app-mac.js) | Build server, wrap it on macOS and package the client |
 | `npm run bump -- patch` | [version.js](version.js) | Increment version; also accepts `minor` / `major` |

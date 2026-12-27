@@ -65,7 +65,8 @@
     "localServerFailedWithError": "Yerel sunucu başlatılamadı: {error}",
     "openProjectFailed": "Proje açılamadı",
     "createProjectFailed": "Proje oluşturulamadı",
-    "openRecentFailed": "Bu proje açılamadı.\n\n{path}\n\nDosya eksik, kilitli, hâlâ eşitleniyor ya da sunucu tarafından okunamıyor olabilir. Son kullanılanlar listenizde kalır; X düğmesiyle kaldırabilirsiniz."
+    "openRecentFailed": "Bu proje açılamadı.\n\n{path}\n\nDosya eksik, kilitli, hâlâ eşitleniyor ya da sunucu tarafından okunamıyor olabilir. Son kullanılanlar listenizde kalır; X düğmesiyle kaldırabilirsiniz.",
+    "openServerUnreachable": "Bu proje açılamadı.\n\n{path}\n\n{url} adresindeki sunucu yanıt vermiyor. Çalıştığını ve bu bilgisayardan erişilebildiğini kontrol edip yeniden deneyin."
   },
   "settings": {
     "title": "Ayarlar",

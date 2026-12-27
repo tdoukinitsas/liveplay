@@ -65,7 +65,8 @@
     "localServerFailedWithError": "The local server could not start: {error}",
     "openProjectFailed": "Could not open the project",
     "createProjectFailed": "Could not create the project",
-    "openRecentFailed": "Could not open this project.\n\n{path}\n\nThe file may be missing, locked, still syncing, or unreadable by the server. It stays in your recent list; remove it with the X button."
+    "openRecentFailed": "Could not open this project.\n\n{path}\n\nThe file may be missing, locked, still syncing, or unreadable by the server. It stays in your recent list; remove it with the X button.",
+    "openServerUnreachable": "Could not open this project.\n\n{path}\n\nThe server at {url} is not responding. Check that it is running and that this computer can reach it, then try again."
   },
   "settings": {
     "title": "Settings",

@@ -65,7 +65,8 @@
     "localServerFailedWithError": "Le serveur local n’a pas pu démarrer : {error}",
     "openProjectFailed": "Impossible d’ouvrir le projet",
     "createProjectFailed": "Impossible de créer le projet",
-    "openRecentFailed": "Impossible d’ouvrir ce projet.\n\n{path}\n\nLe fichier est peut-être absent, verrouillé, en cours de synchronisation ou illisible pour le serveur. Il reste dans votre liste de projets récents ; retirez-le avec le bouton X."
+    "openRecentFailed": "Impossible d’ouvrir ce projet.\n\n{path}\n\nLe fichier est peut-être absent, verrouillé, en cours de synchronisation ou illisible pour le serveur. Il reste dans votre liste de projets récents ; retirez-le avec le bouton X.",
+    "openServerUnreachable": "Impossible d’ouvrir ce projet.\n\n{path}\n\nLe serveur à l’adresse {url} ne répond pas. Vérifiez qu’il est en cours d’exécution et accessible depuis cet ordinateur, puis réessayez."
   },
   "settings": {
     "title": "Paramètres",

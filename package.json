@@ -17,6 +17,7 @@
   ],
   "scripts": {
     "dev": "node scripts/ensure-server.js && npm run dev --workspace=client",
+    "dev:fresh": "node scripts/ensure-server.js && npm run dev:fresh --workspace=client",
     "dev:client": "npm run dev --workspace=client",
     "build": "node scripts/build-all.js",
     "build:clean": "node scripts/build-clean.js",

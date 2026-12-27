@@ -65,7 +65,8 @@
     "localServerFailedWithError": "Serverul local nu a putut porni: {error}",
     "openProjectFailed": "Proiectul nu a putut fi deschis",
     "createProjectFailed": "Proiectul nu a putut fi creat",
-    "openRecentFailed": "Acest proiect nu a putut fi deschis.\n\n{path}\n\nFișierul poate lipsi, poate fi blocat, poate fi încă în curs de sincronizare sau serverul nu îl poate citi. Rămâne în lista de recente; îl puteți elimina cu butonul X."
+    "openRecentFailed": "Acest proiect nu a putut fi deschis.\n\n{path}\n\nFișierul poate lipsi, poate fi blocat, poate fi încă în curs de sincronizare sau serverul nu îl poate citi. Rămâne în lista de recente; îl puteți elimina cu butonul X.",
+    "openServerUnreachable": "Acest proiect nu a putut fi deschis.\n\n{path}\n\nServerul de la {url} nu răspunde. Verificați dacă rulează și dacă poate fi accesat de pe acest computer, apoi încercați din nou."
   },
   "settings": {
     "title": "Setări",

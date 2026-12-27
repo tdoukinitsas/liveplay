@@ -235,6 +235,9 @@ export const useProject = () => {
   // createNewProject. Persisted in the document under `server.projectFilePath`
   // by the server itself, so we can read it back on subsequent fetches.
   const projectFilePathRef = useState<string>('useProject.projectFilePath', () => '');
+  // Why the last openProject failed: true when the server never answered, so
+  // nothing is known about the file.
+  const openServerUnreachable = useState<boolean>('useProject.openServerUnreachable', () => false);
 
   // Bumped every time the client re-hydrates its project from the server.
   // Components that memoise per-project work keyed on name/folderPath can't
@@ -755,6 +758,7 @@ export const useProject = () => {
   //   4. The corner AudioLoadProgress banner takes over for the
   //      audio-mirror phase still running on the server.
   const openProject = async (projectFilePath: string): Promise<boolean> => {
+    openServerUnreachable.value = false;
     isLoading.value = true;
     loadingMessage.value = t('project.loading');
     try {
@@ -764,7 +768,15 @@ export const useProject = () => {
       }
 
       // (1) Ask the server to load the file. Returns the header.
-      const header = await server.loadProjectFromPath(projectFilePath);
+      let header: any;
+      try {
+        header = await server.loadProjectFromPath(projectFilePath);
+      } catch (e) {
+        // fetch throws a TypeError when no answer came at all; a server that
+        // answered with a refusal is any other error.
+        openServerUnreachable.value = e instanceof TypeError;
+        throw e;
+      }
 
       // (1b) If the server detected and auto-repaired corruption, prompt the
       //      user and offer to save the repaired version.
@@ -2510,6 +2522,7 @@ export const useProject = () => {
     resolveProjectPath,
     createNewProject,
     openProject,
+    openServerUnreachable,
     tryRejoinExistingProject,
     resumeProjectOnServer,
     applyServerItemPatch,

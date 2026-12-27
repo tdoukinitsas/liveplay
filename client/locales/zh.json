@@ -65,7 +65,8 @@
     "localServerFailedWithError": "本地服务器无法启动：{error}",
     "openProjectFailed": "无法打开项目",
     "createProjectFailed": "无法创建项目",
-    "openRecentFailed": "无法打开此项目。\n\n{path}\n\n文件可能缺失、被锁定、仍在同步，或服务器无法读取。它仍保留在最近列表中；可用 X 按钮将其移除。"
+    "openRecentFailed": "无法打开此项目。\n\n{path}\n\n文件可能缺失、被锁定、仍在同步，或服务器无法读取。它仍保留在最近列表中；可用 X 按钮将其移除。",
+    "openServerUnreachable": "无法打开此项目。\n\n{path}\n\n位于 {url} 的服务器没有响应。请检查它是否正在运行，以及这台计算机能否访问它，然后重试。"
   },
   "settings": {
     "title": "设置",

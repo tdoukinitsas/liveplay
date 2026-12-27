@@ -7,6 +7,7 @@
   "type": "commonjs",
   "scripts": {
     "dev": "concurrently \"npm run dev:nuxt\" \"npm run dev:electron\"",
+    "dev:fresh": "concurrently \"npm run dev:nuxt\" \"npm run dev:electron -- --fresh-server\"",
     "dev:nuxt": "nuxt dev",
     "dev:electron": "wait-on http://localhost:3000 && electron .",
     "build": "cross-env NODE_ENV=production nuxt generate",
@@ -132,7 +133,8 @@
       "icon": "assets/icons/native/liveplay.icns",
       "category": "public.app-category.music",
       "extendInfo": {
-        "NSMicrophoneUsageDescription": "macOS asks this when your sound output also has inputs. LivePlay only plays sound and never records, so you can choose either."
+        "NSMicrophoneUsageDescription": "macOS asks this when your sound output also has inputs. LivePlay only plays sound and never records, so you can choose either.",
+        "NSLocalNetworkUsageDescription": "macOS asks this when LivePlay connects to a mixing console or another device on your local network. LivePlay controls these devices from your show."
       },
       "extraResources": [
         {

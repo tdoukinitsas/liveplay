@@ -65,7 +65,8 @@
     "localServerFailedWithError": "No se pudo iniciar el servidor local: {error}",
     "openProjectFailed": "No se pudo abrir el proyecto",
     "createProjectFailed": "No se pudo crear el proyecto",
-    "openRecentFailed": "No se pudo abrir este proyecto.\n\n{path}\n\nEs posible que el archivo no exista, esté bloqueado, aún se esté sincronizando o el servidor no pueda leerlo. Seguirá en su lista de recientes; puede quitarlo con el botón X."
+    "openRecentFailed": "No se pudo abrir este proyecto.\n\n{path}\n\nEs posible que el archivo no exista, esté bloqueado, aún se esté sincronizando o el servidor no pueda leerlo. Seguirá en su lista de recientes; puede quitarlo con el botón X.",
+    "openServerUnreachable": "No se pudo abrir este proyecto.\n\n{path}\n\nEl servidor en {url} no responde. Compruebe que esté en funcionamiento y que este equipo pueda acceder a él, e inténtelo de nuevo."
   },
   "settings": {
     "title": "Configuración",

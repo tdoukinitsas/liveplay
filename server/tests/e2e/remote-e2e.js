@@ -310,8 +310,17 @@ function fakeMixer() {
     desk.answering = false;
     await sleep(1500);
     const gone = frames.find(f => f.offline);
-    ok('a desk that stops answering is reported offline', gone && typeof gone.offline.xr === 'string',
+    ok('a desk that stops answering is reported offline', gone && /isn't answering/.test(gone.offline.xr ?? ''),
        JSON.stringify(frames).slice(0, 300));
+    // The reason changes while it is offline: nothing can even be sent.
+    frames.length = 0;
+    await req('/api/events/connections', { method: 'PUT', body: { connections: connections(true).map(c =>
+      c.id === 'xr' ? { ...c, config: { ...c.config, host: '255.255.255.255' } } : c) } });
+    await sleep(1000);
+    const reasons = frames.filter(f => f.offline);
+    ok('…and a new reason is passed on, once', reasons.length === 1 && /^send to /.test(reasons[0].offline.xr ?? ''),
+       JSON.stringify(reasons).slice(0, 300));
+    await req('/api/events/connections', { method: 'PUT', body: { connections: connections(true) } });
     frames.length = 0;
     desk.answering = true;
     await sleep(1500);
@@ -323,6 +332,24 @@ function fakeMixer() {
     await sleep(300);
     ok('every window hears a new layout', frames.some(f => f.op === 'remote_layout_changed' && f.remote?.columns === 6),
        JSON.stringify(frames).slice(0, 200));
+
+    // A packet that never left and a desk that says nothing are different
+    // faults. Broadcast is refused at once without SO_BROADCAST, on any system.
+    const silent = dgram.createSocket('udp4');
+    await new Promise(res => silent.bind(0, '127.0.0.1', res));
+    const check = async (config) => (await req('/api/events/test', { method: 'POST', body: {
+      event: { plugin: 'xair', action: 'check', options: {} },
+      connection: { id: 'probe', name: 'Probe', plugin: 'xair', enabled: true, config } } })).body;
+    const quiet = await check({ host: '127.0.0.1', port: silent.address().port });
+    ok("a desk that says nothing isn't answering", /isn't answering/.test(quiet?.error ?? ''), JSON.stringify(quiet));
+    const refused = await check({ host: '255.255.255.255', port: 10024 });
+    ok('…a packet that could not be sent says why', /send to 255\.255\.255\.255 failed: ./.test(refused?.error ?? '') &&
+       !/isn't answering/.test(refused?.error ?? ''), JSON.stringify(refused));
+    const names = (await req('/api/events/options', { method: 'POST', body: { plugin: 'xair', source: 'strips',
+      connection: { id: 'probe', name: 'Probe', plugin: 'xair', enabled: true, config: { host: '255.255.255.255' } } } })).body;
+    ok('…the strip list says it too, and still lists the strips', /^send to /.test(names?.error ?? '') &&
+       names?.options?.length > 0, JSON.stringify(names).slice(0, 160));
+    silent.close();
 
     // Remote off on the desk's connection: its faders stop working.
     await req('/api/project/remote', { method: 'PUT', body: layout });

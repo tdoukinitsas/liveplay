@@ -65,7 +65,8 @@
     "localServerFailedWithError": "Serveri lokal nuk u nis dot: {error}",
     "openProjectFailed": "Projekti nuk u hap dot",
     "createProjectFailed": "Projekti nuk u krijua dot",
-    "openRecentFailed": "Ky projekt nuk u hap dot.\n\n{path}\n\nSkedari mund të mungojë, të jetë i kyçur, të jetë ende duke u sinkronizuar ose serveri nuk e lexon dot. Mbetet në listën e të fundit; mund ta hiqni me butonin X."
+    "openRecentFailed": "Ky projekt nuk u hap dot.\n\n{path}\n\nSkedari mund të mungojë, të jetë i kyçur, të jetë ende duke u sinkronizuar ose serveri nuk e lexon dot. Mbetet në listën e të fundit; mund ta hiqni me butonin X.",
+    "openServerUnreachable": "Ky projekt nuk u hap dot.\n\n{path}\n\nServeri në {url} nuk po përgjigjet. Kontrolloni që të jetë në punë dhe i arritshëm nga ky kompjuter, pastaj provoni përsëri."
   },
   "settings": {
     "title": "Cilësimet",

@@ -172,6 +172,20 @@ std::vector<std::string> routing_sources() {
     return out;
 }
 
+// Why a packet didn't leave this computer. macOS refuses programs without the
+// "Local Network" permission with an ordinary network error, so name the place
+// to look; a server LivePlay opened in Terminal goes by Terminal's permission.
+std::string send_error(const std::string& host, const asio::error_code& ec) {
+    std::string why = "send to " + host + " failed: " + ec.message();
+#if defined(__APPLE__)
+    if (ec == asio::error::host_unreachable || ec == asio::error::network_unreachable ||
+        ec == asio::error::no_permission || ec == asio::error::access_denied)
+        why += ". macOS may be blocking it: check System Settings > Privacy & Security > "
+               "Local Network for LivePlay, and for Terminal if the server runs there";
+#endif
+    return why;
+}
+
 // ---- One mixer ---------------------------------------------------------------
 // A UDP socket bound to the interface on the mixer's subnet, a thread
 // receiving its replies, and the latest reply per address for get().
@@ -209,23 +223,31 @@ public:
         std::lock_guard lock{send_mutex_};
         asio::error_code ec;
         socket_.send_to(asio::buffer(packet), remote_, 0, ec);
-        return ec ? "send to " + host_ + " failed: " + ec.message() : std::string{};
+        return ec ? send_error(host_, ec) : std::string{};
     }
 
     // The values of `addresses`, by address; missing ones didn't answer in time.
+    // `error` is set when asking failed: the caller's own string, because
+    // several threads share a Mixer.
     std::map<std::string, osc::Message> get(const std::vector<std::string>& addresses,
+                                            std::string& error,
                                             std::chrono::milliseconds timeout = kGetTimeout) {
+        error.clear();
         std::uint64_t since;
         {
             std::lock_guard lock{mutex_};
             since = seq_;
         }
+        bool asked = false;
         for (const auto& a : addresses) {
-            if (!send(osc::Message{a, {}}).empty()) break;
+            error = send(osc::Message{a, {}});
+            if (!error.empty()) break;
+            asked = true;
             // A long burst can overrun the mixer's input; a breath every few.
             if (addresses.size() > 8) std::this_thread::sleep_for(1ms);
         }
         std::map<std::string, osc::Message> out;
+        if (!asked) return out;   // nothing went out: no answer to wait for
         std::unique_lock lock{mutex_};
         const auto collect = [&] {
             for (const auto& a : addresses) {
@@ -240,10 +262,15 @@ public:
         return out;
     }
 
-    std::optional<osc::Message> get_one(const std::string& address) {
-        auto r = get({address});
+    std::optional<osc::Message> get_one(const std::string& address, std::string& error) {
+        auto r = get({address}, error);
         if (auto it = r.find(address); it != r.end()) return it->second;
         return std::nullopt;
+    }
+
+    // What to report when get() came back empty: the send error, or silence.
+    std::string no_answer(const std::string& error) const {
+        return error.empty() ? "the mixer at " + host_ + " isn't answering" : error;
     }
 
 private:
@@ -471,8 +498,9 @@ public:
         const double cap = std::clamp(opt_number(job.connection, "maxLevelDb", 10.0), kSilenceDb, 10.0);
 
         if (job.action == "check") {
-            if (auto info = mixer->get_one("/xinfo"); info && info->args.size() >= 3) return {};
-            return Result::fail("the mixer at " + mixer->host() + " isn't answering");
+            std::string error;
+            if (auto info = mixer->get_one("/xinfo", error); info && info->args.size() >= 3) return {};
+            return Result::fail(mixer->no_answer(error));
         }
         if (job.action == "snapshot") {
             const int n = opt_int(o, "snapshot", 0);
@@ -508,9 +536,11 @@ public:
             const auto it = states.find(opt_string(o, "command", "record"));
             if (it == states.end()) return Result::fail("unknown recorder command");
             if (it->second >= 1) {
-                if (auto usb = mixer->get_one("/-stat/usbmounted"); usb && !usb->args.empty() &&
-                                                                      usb->args[0].number() == 0)
+                std::string error;
+                if (auto usb = mixer->get_one("/-stat/usbmounted", error); usb && !usb->args.empty() &&
+                                                                             usb->args[0].number() == 0)
                     return Result::fail("no USB drive in the mixer");
+                if (!error.empty()) return Result::fail(error);
             }
             return sent(mixer->send({"/-stat/tape/state", {osc::Arg::integer(it->second)}}));
         }
@@ -527,10 +557,12 @@ public:
             const std::string address = "/fx/" + std::to_string(slot) + "/par/" + two(param);
             // The mapping depends on what is loaded in the slot right now.
             const FxParam* def = nullptr;
-            if (auto t = mixer->get_one("/fx/" + std::to_string(slot) + "/type"); t && !t->args.empty()) {
+            std::string error;
+            if (auto t = mixer->get_one("/fx/" + std::to_string(slot) + "/type", error); t && !t->args.empty()) {
                 if (const auto* ft = fx_type(static_cast<int>(t->args[0].number())); ft && param <= ft->count)
                     def = &kFxParams[ft->first + param - 1];
             }
+            if (!error.empty()) return Result::fail(error);
             const double v = opt_number(o, "value", 0.0);
             const double target = def ? fx_to_float(*def, v) : std::clamp(v / 100.0, 0.0, 1.0);
             return float_to(mixer, address, target, opt_number(o, "fade", 0.0));
@@ -579,9 +611,9 @@ public:
             if (mixer) {
                 std::vector<std::string> addrs;
                 for (const auto& row : rows) addrs.push_back(row.address);
-                names = mixer->get(addrs);
-                if (names.empty() && r.error.empty())
-                    r.error = "the mixer at " + mixer->host() + " isn't answering";
+                std::string error;
+                names = mixer->get(addrs, error);
+                if (names.empty() && r.error.empty()) r.error = mixer->no_answer(error);
             }
             for (const auto& row : rows) {
                 std::string label = row.prefix;
@@ -617,9 +649,9 @@ public:
         }
         if (source == "fx-slots" || source == "fx-params") {
             std::map<std::string, osc::Message> types;
-            if (mixer) types = mixer->get({"/fx/1/type", "/fx/2/type", "/fx/3/type", "/fx/4/type"});
-            if (mixer && types.empty() && r.error.empty())
-                r.error = "the mixer at " + mixer->host() + " isn't answering";
+            std::string error;
+            if (mixer) types = mixer->get({"/fx/1/type", "/fx/2/type", "/fx/3/type", "/fx/4/type"}, error);
+            if (mixer && types.empty() && r.error.empty()) r.error = mixer->no_answer(error);
             const auto type_of = [&](int slot) -> const FxType* {
                 auto it = types.find("/fx/" + std::to_string(slot) + "/type");
                 if (it == types.end() || it->second.args.empty()) return nullptr;
@@ -703,9 +735,10 @@ public:
         ask.erase(std::unique(ask.begin(), ask.end()), ask.end());
         if (ask.empty()) return r;
 
-        const auto got = mixer->get(ask);
+        std::string error;
+        const auto got = mixer->get(ask, error);
         if (got.empty()) {
-            r.error = "the mixer at " + mixer->host() + " isn't answering";
+            r.error = mixer->no_answer(error);
             return r;
         }
         for (std::size_t i = 0; i < targets.size(); ++i) {
@@ -851,8 +884,10 @@ private:
                     double target_db, double fade_s) {
         double from_db = target_db;
         if (fade_s > 0.0) {
-            if (auto cur = mixer->get_one(address); cur && !cur->args.empty())
+            std::string error;
+            if (auto cur = mixer->get_one(address, error); cur && !cur->args.empty())
                 from_db = fader_to_db(cur->args[0].number());
+            if (!error.empty()) return Result::fail(error);
         }
         ramps_.start(mixer->host() + address, from_db, target_db, fade_s,
                      [mixer, address](double db) {
@@ -866,8 +901,10 @@ private:
                     double target, double fade_s) {
         double from = target;
         if (fade_s > 0.0) {
-            if (auto cur = mixer->get_one(address); cur && !cur->args.empty())
+            std::string error;
+            if (auto cur = mixer->get_one(address, error); cur && !cur->args.empty())
                 from = cur->args[0].number();
+            if (!error.empty()) return Result::fail(error);
         }
         ramps_.start(mixer->host() + address, from, target, fade_s, [mixer, address](double v) {
             mixer->send({address, {osc::Arg::real(static_cast<float>(std::clamp(v, 0.0, 1.0)))}});

@@ -23,10 +23,11 @@ npm run server:build
 npm run dev
 ```
 
-`npm run dev` ensures a server binary exists, then starts Nuxt and Electron. It does not rebuild an existing server binary after C++ changes; run `npm run server:build` for those changes.
+`npm run dev` ensures a server binary exists, then starts Nuxt and Electron. It does not rebuild an existing server binary after C++ changes; run `npm run server:build` for those changes. The server keeps running after the app quits, and the next `npm run dev` joins it again; the terminal then shows its PID, port and start time. After a rebuild, quit the app and use `npm run dev:fresh`.
 
 | Command | Result |
 |---|---|
+| `npm run dev:fresh` | As `npm run dev`, but stop the server left running by an earlier session and start a new one. Whatever it is playing stops |
 | `npm run dev:client` | Start the client without the server build check |
 | `npm run server:run -- --port 4500` | Run the built server with arguments |
 | `npm run dev:all` | Start a standalone server and client development processes |
@@ -58,6 +59,7 @@ The `debug` preset writes to `server/build-debug`. The root `server:configure` c
 | Settings placement | `node client/tests/settings-form-placement-tests.js` |
 | Mixer regressions | `node client/tests/mixer-regression-tests.js` |
 | Opening files from the OS | `node client/tests/open-file-args-tests.js` |
+| Remote mode pointed at this computer's own server | `node client/tests/own-server-tests.js` |
 | Accent palette | `node client/tests/accent-palette-tests.mjs` |
 | Playable formats agree (server, renderer, Electron dialog) | `node client/tests/audio-formats-tests.js` |
 | Which keys reach the transport from a focused control | `node client/tests/hotkey-guard-tests.js` |

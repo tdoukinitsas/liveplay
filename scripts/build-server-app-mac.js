@@ -87,6 +87,7 @@ BINARY="$(cd "$(dirname "$0")" && pwd)/liveplay-server"
   // NSMicrophoneUsageDescription: opening an output that also has inputs makes
   // macOS ask for the microphone, and without this text it ends the program.
   // In Terminal the question is Terminal's; this is for when it can't be opened.
+  // NSLocalNetworkUsageDescription: the same, for reaching mixers on the network.
   console.log('[build-server-app-mac] Creating Info.plist...');
   const infoPlist = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -117,6 +118,8 @@ BINARY="$(cd "$(dirname "$0")" && pwd)/liveplay-server"
   </array>
   <key>NSMicrophoneUsageDescription</key>
   <string>macOS asks this when your sound output also has inputs. LivePlay only plays sound and never records, so you can choose either.</string>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>macOS asks this when LivePlay connects to a mixing console or another device on your local network. LivePlay controls these devices from your show.</string>
   <key>LSUIElement</key>
   <true/>
   <key>NSHighResolutionCapable</key>

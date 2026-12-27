@@ -200,8 +200,12 @@ void RemoteLevels::watcher_loop() {
         {
             std::lock_guard lock{mutex_};
             if (offline_now != offline_) {
-                for (const auto& [id, why] : offline_now)
-                    if (!offline_.count(id)) Logger::warn("Remote: connection '{}' isn't answering: {}", id, why);
+                // Once when it goes, and again when the reason changes.
+                for (const auto& [id, why] : offline_now) {
+                    const auto was = offline_.find(id);
+                    if (was == offline_.end() || was->second != why)
+                        Logger::warn("Remote: connection '{}' is offline: {}", id, why);
+                }
                 offline_ = offline_now;
                 json off = json::object();
                 for (const auto& [id, why] : offline_) off[id] = why;

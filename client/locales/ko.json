@@ -65,7 +65,8 @@
     "localServerFailedWithError": "로컬 서버를 시작할 수 없습니다: {error}",
     "openProjectFailed": "프로젝트를 열 수 없습니다",
     "createProjectFailed": "프로젝트를 만들 수 없습니다",
-    "openRecentFailed": "이 프로젝트를 열 수 없습니다.\n\n{path}\n\n파일이 없거나, 잠겨 있거나, 아직 동기화 중이거나, 서버가 읽을 수 없는 상태일 수 있습니다. 최근 목록에는 그대로 남아 있으며, X 버튼으로 제거할 수 있습니다."
+    "openRecentFailed": "이 프로젝트를 열 수 없습니다.\n\n{path}\n\n파일이 없거나, 잠겨 있거나, 아직 동기화 중이거나, 서버가 읽을 수 없는 상태일 수 있습니다. 최근 목록에는 그대로 남아 있으며, X 버튼으로 제거할 수 있습니다.",
+    "openServerUnreachable": "이 프로젝트를 열 수 없습니다.\n\n{path}\n\n{url}의 서버가 응답하지 않습니다. 서버가 실행 중이고 이 컴퓨터에서 연결할 수 있는지 확인한 후 다시 시도하세요."
   },
   "settings": {
     "title": "설정",

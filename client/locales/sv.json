@@ -65,7 +65,8 @@
     "localServerFailedWithError": "Den lokala servern kunde inte starta: {error}",
     "openProjectFailed": "Kunde inte öppna projektet",
     "createProjectFailed": "Kunde inte skapa projektet",
-    "openRecentFailed": "Kunde inte öppna det här projektet.\n\n{path}\n\nFilen kan saknas, vara låst, fortfarande synkroniseras eller vara oläslig för servern. Den finns kvar i listan över senaste; ta bort den med X-knappen."
+    "openRecentFailed": "Kunde inte öppna det här projektet.\n\n{path}\n\nFilen kan saknas, vara låst, fortfarande synkroniseras eller vara oläslig för servern. Den finns kvar i listan över senaste; ta bort den med X-knappen.",
+    "openServerUnreachable": "Kunde inte öppna det här projektet.\n\n{path}\n\nServern på {url} svarar inte. Kontrollera att den är igång och kan nås från den här datorn och försök igen."
   },
   "settings": {
     "title": "Inställningar",

@@ -65,7 +65,8 @@
     "localServerFailedWithError": "Der lokale Server konnte nicht gestartet werden: {error}",
     "openProjectFailed": "Das Projekt konnte nicht geöffnet werden",
     "createProjectFailed": "Das Projekt konnte nicht erstellt werden",
-    "openRecentFailed": "Dieses Projekt konnte nicht geöffnet werden.\n\n{path}\n\nDie Datei fehlt möglicherweise, ist gesperrt, wird noch synchronisiert oder ist für den Server nicht lesbar. Sie bleibt in der Liste der zuletzt geöffneten Projekte; mit der X-Schaltfläche können Sie sie entfernen."
+    "openRecentFailed": "Dieses Projekt konnte nicht geöffnet werden.\n\n{path}\n\nDie Datei fehlt möglicherweise, ist gesperrt, wird noch synchronisiert oder ist für den Server nicht lesbar. Sie bleibt in der Liste der zuletzt geöffneten Projekte; mit der X-Schaltfläche können Sie sie entfernen.",
+    "openServerUnreachable": "Dieses Projekt konnte nicht geöffnet werden.\n\n{path}\n\nDer Server unter {url} antwortet nicht. Prüfen Sie, ob er läuft und von diesem Computer aus erreichbar ist, und versuchen Sie es dann erneut."
   },
   "settings": {
     "title": "Einstellungen",

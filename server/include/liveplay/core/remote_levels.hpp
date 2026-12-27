@@ -16,7 +16,7 @@
 //     it reads every level control a few times a second through its plugin
 //     (Plugin::read_levels) and broadcasts what changed: a fader moved at the
 //     desk moves in the pane. A connection that stops answering is reported
-//     once, and cleared when it answers again. Kinds without "feedback" show
+//     once per reason, and cleared when it answers again. Kinds without "feedback" show
 //     what LivePlay last sent.
 //
 // Frames are doc_patch "remote_levels": { levels: { <controlId>: { db?, muted? } },

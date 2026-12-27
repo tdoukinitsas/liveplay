@@ -65,7 +65,8 @@
     "localServerFailedWithError": "Impossibile avviare il server locale: {error}",
     "openProjectFailed": "Impossibile aprire il progetto",
     "createProjectFailed": "Impossibile creare il progetto",
-    "openRecentFailed": "Impossibile aprire questo progetto.\n\n{path}\n\nIl file potrebbe mancare, essere bloccato, essere ancora in sincronizzazione o non essere leggibile dal server. Resta nell’elenco dei recenti; puoi rimuoverlo con il pulsante X."
+    "openRecentFailed": "Impossibile aprire questo progetto.\n\n{path}\n\nIl file potrebbe mancare, essere bloccato, essere ancora in sincronizzazione o non essere leggibile dal server. Resta nell’elenco dei recenti; puoi rimuoverlo con il pulsante X.",
+    "openServerUnreachable": "Impossibile aprire questo progetto.\n\n{path}\n\nIl server all’indirizzo {url} non risponde. Verifica che sia in esecuzione e raggiungibile da questo computer, poi riprova."
   },
   "settings": {
     "title": "Impostazioni",
