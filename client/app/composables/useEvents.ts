@@ -123,14 +123,14 @@ export const useEvents = () => {
   /** Fire once, now, without a cue playing. Never throws. */
   async function testEvent(
     event: EventTestRequest['event'],
-    opts: { connection?: EventConnection; itemUuid?: string } = {},
+    opts: { connection?: EventConnection; itemUuid?: string; signal?: AbortSignal } = {},
   ): Promise<EventTestResult> {
     try {
       const res = await server.testEvent({
         event: JSON.parse(JSON.stringify(event)),
         ...(opts.connection ? { connection: JSON.parse(JSON.stringify(opts.connection)) } : {}),
         ...(opts.itemUuid ? { itemUuid: opts.itemUuid } : {}),
-      });
+      }, opts.signal);
       return { ok: !!res?.ok, error: res?.error };
     } catch (e: any) {
       return { ok: false, error: e?.message ?? String(e) };

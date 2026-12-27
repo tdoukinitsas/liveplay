@@ -34,8 +34,10 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cmath>
 #include <condition_variable>
+#include <future>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -55,6 +57,8 @@ struct FxType  { const char* code; const char* name; int first; int count; };
 constexpr int    kPort        = 10024;
 constexpr double kSilenceDb   = -90.0;   // the bottom of the fader: -inf
 constexpr auto   kGetTimeout  = 300ms;
+// The system's own name lookup can take half a minute to give up.
+constexpr auto   kResolveTimeout = 3s;
 // A mixer nothing has used for this long gives back its socket and thread.
 constexpr auto   kMixerIdle   = 30s;
 
@@ -186,6 +190,33 @@ std::string send_error(const std::string& host, const asio::error_code& ec) {
     return why;
 }
 
+// The mixer's address. A lookup can't be cancelled, so it runs on a thread of
+// its own that is left to finish by itself when nobody waits any more.
+asio::ip::udp::endpoint resolve_mixer(const std::string& host, int port) {
+    asio::error_code ec;
+    if (const auto ip = asio::ip::make_address_v4(host, ec); !ec)
+        return {ip, static_cast<std::uint16_t>(port)};
+
+    auto found = std::make_shared<std::promise<std::optional<asio::ip::udp::endpoint>>>();
+    auto answer = found->get_future();
+    std::thread([found, host, port] {
+        std::optional<asio::ip::udp::endpoint> out;
+        try {
+            asio::io_context io;
+            asio::error_code failed;
+            const auto results = asio::ip::udp::resolver{io}.resolve(
+                asio::ip::udp::v4(), host, std::to_string(port), failed);
+            if (!failed && !results.empty()) out = results.begin()->endpoint();
+        } catch (...) { /* not found */ }
+        found->set_value(out);
+    }).detach();
+    if (answer.wait_for(kResolveTimeout) != std::future_status::ready)
+        throw std::runtime_error("looking up '" + host + "' took too long: check the mixer's address");
+    const auto endpoint = answer.get();
+    if (!endpoint) throw std::runtime_error("can't resolve '" + host + "'");
+    return *endpoint;
+}
+
 // ---- One mixer ---------------------------------------------------------------
 // A UDP socket bound to the interface on the mixer's subnet, a thread
 // receiving its replies, and the latest reply per address for get().
@@ -193,10 +224,7 @@ class Mixer {
 public:
     Mixer(const std::string& host, int port) : host_(host) {
         asio::error_code ec;
-        asio::ip::udp::resolver resolver{io_};
-        auto results = resolver.resolve(asio::ip::udp::v4(), host, std::to_string(port), ec);
-        if (ec || results.empty()) throw std::runtime_error("can't resolve '" + host + "'");
-        remote_ = results.begin()->endpoint();
+        remote_ = resolve_mixer(host, port);
 
         socket_.open(asio::ip::udp::v4(), ec);
         if (ec) throw std::runtime_error("can't open a UDP socket: " + ec.message());
@@ -845,7 +873,11 @@ private:
     };
 
     std::shared_ptr<Mixer> mixer_for(const json& connection) {
-        const std::string host = opt_string(connection, "host");
+        std::string host = opt_string(connection, "host");
+        // A pasted address often brings a space, which would make it a name.
+        const auto blank = [](unsigned char c) { return std::isspace(c) != 0; };
+        host.erase(std::find_if_not(host.rbegin(), host.rend(), blank).base(), host.end());
+        host.erase(host.begin(), std::find_if_not(host.begin(), host.end(), blank));
         if (host.empty()) throw std::runtime_error("the connection has no mixer address");
         const int port = opt_int(connection, "port", kPort);
         const std::string key = host + ":" + std::to_string(port);

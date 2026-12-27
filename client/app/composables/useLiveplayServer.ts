@@ -1883,7 +1883,7 @@ function createClient() {
   // { pending, jobId } rather than hold one of its I/O threads, so the result
   // is collected here. The longest it can legitimately take is a 30 s timeout
   // on each phase of an HTTP Test.
-  async function settleEventJob<T>(first: T): Promise<T> {
+  async function settleEventJob<T>(first: T, signal?: AbortSignal): Promise<T> {
     let reply = first as T & { pending?: boolean; jobId?: string };
     const jobId = reply?.jobId;
     if (!reply?.pending || !jobId) return reply;
@@ -1897,16 +1897,18 @@ function createClient() {
       }
       await new Promise(resolve => setTimeout(resolve, 150));
       reply = await rest<T & { pending?: boolean; jobId?: string }>(
-        `/api/events/jobs/${encodeURIComponent(jobId)}`);
+        `/api/events/jobs/${encodeURIComponent(jobId)}`, { signal });
     }
     return reply;
   }
 
-  async function testEvent(req: EventTestRequest): Promise<EventTestResult> {
+  // `signal` stops the waiting, not a step the device already has.
+  async function testEvent(req: EventTestRequest, signal?: AbortSignal): Promise<EventTestResult> {
     return await settleEventJob(await rest<EventTestResult>('/api/events/test', {
       method: 'POST',
       body: JSON.stringify(req),
-    }));
+      signal,
+    }), signal);
   }
 
   // ---- Remote pane --------------------------------------------------

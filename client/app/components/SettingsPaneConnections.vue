@@ -245,6 +245,7 @@
               :disabled="testing || !testAction"
               @click="runTest"
             />
+            <Btn v-if="testing" icon="close" :text="t('events.connections.cancel')" @click="cancelTest" />
             <span v-if="testResult" class="conn-result" :class="testResult.ok ? 'ok' : 'error'">
               {{ testResult.ok ? t('events.testOk') : t('events.testFailed', { error: testResult.error || '?' }) }}
             </span>
@@ -433,6 +434,7 @@ function setDraftRemote(on: boolean) {
 }
 
 function cancelDraft() {
+  cancelTest();
   draft.value = null;
   presetDraft.value = null;
   discovered.value = [];
@@ -513,6 +515,7 @@ function removePreset(p: EventPreset) {
 const testActionId = ref('');
 const testOptions = ref<Record<string, unknown>>({});
 const testing = ref(false);
+let testAbort: AbortController | null = null;
 const testResult = ref<{ ok: boolean; error?: string } | null>(null);
 const testAction = computed(() => findAction(draftPlugin.value, testActionId.value));
 
@@ -526,23 +529,35 @@ watch(draftPlugin, (p) => {
 // A fresh draft (or another action) starts the test form from its defaults;
 // the watch alone would miss a new draft that lands on the same action.
 function resetTest() {
+  cancelTest();
   testOptions.value = defaultsFor(testAction.value?.fields);
   testResult.value = null;
 }
 watch(testAction, resetTest, { immediate: true });
 
+// Stop waiting for a device that doesn't answer; what comes back later is
+// about a test nobody is looking at any more.
+function cancelTest() {
+  testAbort?.abort();
+  testAbort = null;
+  testing.value = false;
+}
+onBeforeUnmount(cancelTest);
+
 async function runTest() {
   const d = draft.value;
   if (!d || !testAction.value) return;
+  const abort = testAbort = new AbortController();
   testing.value = true;
   testResult.value = null;
   try {
-    testResult.value = await testEvent(
+    const result = await testEvent(
       { plugin: d.plugin, action: testAction.value.id, options: testOptions.value, connectionId: d.id },
-      { connection: d },
+      { connection: d, signal: abort.signal },
     );
+    if (testAbort === abort) testResult.value = result;
   } finally {
-    testing.value = false;
+    if (testAbort === abort) cancelTest();
   }
 }
 

@@ -359,6 +359,9 @@ function fakeMixer() {
       connection: { id: 'probe', name: 'Probe', plugin: 'xair', enabled: true, config } } })).body;
     const quiet = await check({ host: '127.0.0.1', port: silent.address().port });
     ok("a desk that says nothing isn't answering", /isn't answering/.test(quiet?.error ?? ''), JSON.stringify(quiet));
+    const pasted = await check({ host: ' 127.0.0.1 ', port: silent.address().port });
+    ok('…a space pasted with the address is ignored', /at 127\.0\.0\.1 isn't answering/.test(pasted?.error ?? ''),
+       JSON.stringify(pasted));
     const refused = await check({ host: '255.255.255.255', port: 10024 });
     ok('…a packet that could not be sent says why', /send to 255\.255\.255\.255 failed: ./.test(refused?.error ?? '') &&
        !/isn't answering/.test(refused?.error ?? ''), JSON.stringify(refused));
