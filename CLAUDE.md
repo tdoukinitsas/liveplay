@@ -56,6 +56,10 @@ and how to run end-to-end suites safely.
   `feat(client):`, `docs(site):`, `i18n:`, `test:`, `ci:`.
 - Work on a feature or fix branch, not directly on `main` or a `*-dev` version
   branch. Bring a branch up to date by merging its base.
+- Name branches `<type>/<short-topic>` after what the change does: `feature/cart-actions`,
+  `fix/server-exit-on-signal`, `docs/…`, `chore/…`. Never push a generated name such
+  as `claude/hopeful-gates-x1y2z3`. If a session starts on one, create a properly
+  named branch before the first push and open the pull request from that.
 - Changed an HTTP route, WebSocket message or schema? Update
   `docs-site/public/api/reference.json`, and the counts in `docs/API_AUDIT.md`, in
   the same change. The catalog is the contract; other docs link to it.
