@@ -7,7 +7,8 @@
 
     The thumb moves RELATIVE to where the finger lands, never jumping to it: a
     thumb brushing the track on a phone in the dark must not slam a channel
-    to +10 dB. While a hand is on it, values coming back from the desk are
+    to +10 dB. Straying sideways from the fader while dragging makes it finer
+    (scrubbing, as on a phone's audio player). While a hand is on it, values coming back from the desk are
     ignored; after that, until the server has the last move (useRemote).
   -->
   <div
@@ -17,6 +18,7 @@
       'rl--muted': muted === true,
       'rl--blocked': !!blocked,
       'rl--dragging': dragging,
+      'rl--fine': !!scrub,
       'rl--editing': editing,
     }"
     :style="tileStyle"
@@ -24,7 +26,7 @@
   >
     <div class="rl-head">
       <span class="rl-label">{{ control.label || schema?.label || t('remote.fader') }}</span>
-      <span class="rl-value" aria-hidden="true">{{ formatDb(shownDb, min) }}<small v-if="shownDb !== undefined && unit"> {{ unit }}</small></span>
+      <span class="rl-value" aria-hidden="true">{{ formatDb(shownDb, min) }}<small v-if="shownDb !== undefined && (scrub || unit)"> {{ scrub || unit }}</small></span>
     </div>
 
     <div
@@ -72,7 +74,7 @@
 
 <script setup lang="ts">
 import type { RemoteControl } from '~/types/remote';
-import { dbToTravel, formatDb, travelToDb } from '~/utils/remoteGrid';
+import { dbToTravel, formatDb, scrubRate, travelToDb } from '~/utils/remoteGrid';
 
 const props = defineProps<{
   control: RemoteControl;
@@ -113,6 +115,8 @@ const failure = computed(() => {
 // While dragging the hand's value, otherwise the desk's.
 const localDb = ref<number | undefined>(undefined);
 const dragging = ref(false);
+/** "½×" and finer while the finger is off to the side, else ''. */
+const scrub = ref('');
 
 const shownDb = computed(() => (dragging.value ? localDb.value : live.value?.db));
 
@@ -150,22 +154,28 @@ function onPointerDown(e: PointerEvent) {
   try { el.setPointerCapture(e.pointerId); } catch { /* best effort */ }
   const rect = el.getBoundingClientRect();
   const length = Math.max(1, horizontal.value ? rect.width : rect.height);
-  const startPos = horizontal.value ? e.clientX : e.clientY;
+  const sideways = horizontal.value;
+  const startCross = sideways ? e.clientY : e.clientX;
+  let lastPos = sideways ? e.clientX : e.clientY;
   // A fader nobody has heard from yet starts where it is drawn: at the bottom.
-  const startTravel = travel.value;
+  let at = travel.value;
   localDb.value = shownDb.value ?? min.value;
   dragging.value = true;
-  // Fine control: Shift (or a second finger's worth of care) at a tenth the rate.
+  // Step by step, so a change of rate never moves the fader by itself.
+  // Shift: a tenth of the rate, wherever the pointer is.
   const onMove = (ev: PointerEvent) => {
     if (ev.pointerId !== e.pointerId) return;
-    const pos = horizontal.value ? ev.clientX : ev.clientY;
-    const delta = (horizontal.value ? pos - startPos : startPos - pos) / length;
-    const scale = ev.shiftKey ? 0.1 : 1;
-    send(travelToDb(startTravel + delta * scale, min.value, max.value));
+    const pos = sideways ? ev.clientX : ev.clientY;
+    const { rate, label } = scrubRate((sideways ? ev.clientY : ev.clientX) - startCross);
+    scrub.value = label;
+    at += ((sideways ? pos - lastPos : lastPos - pos) / length) * (ev.shiftKey ? 0.1 : rate);
+    lastPos = pos;
+    send(travelToDb(at, min.value, max.value));
   };
   const end = (ev: PointerEvent) => {
     if (ev.pointerId !== e.pointerId) return;
     dragging.value = false;
+    scrub.value = '';
     flushLevels();
     el.removeEventListener('pointermove', onMove);
     el.removeEventListener('pointerup', end);
@@ -397,6 +407,8 @@ function toggleMute() {
   }
 }
 
+.rl--fine .rl-thumb { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+.rl--fine .rl-value small { color: var(--color-accent); font-weight: 700; }
 .rl--muted .rl-fill { background: var(--color-text-secondary); opacity: 0.45; }
 .rl--blocked { opacity: 0.55; }
 .rl--editing .rl-track { cursor: inherit; }

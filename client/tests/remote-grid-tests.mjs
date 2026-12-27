@@ -10,7 +10,8 @@
 //   * moving or growing one never leaves two sharing a cell: what is in the
 //     way moves down, the rest stays put, and a full raster refuses;
 //   * the fader law matches the server's (xair.cpp), so the thumb sits where
-//     the desk's own fader does, and the taper round-trips.
+//     the desk's own fader does, and the taper round-trips;
+//   * straying sideways from a fader makes it finer, in steps, never coarser.
 //
 // The util is TypeScript in a package that is not "type": "module"; as in
 // accent-palette-tests.mjs it is copied verbatim to a temp .mts and imported
@@ -107,6 +108,13 @@ for (const db of [-80, -60, -45.5, -30, -12.3, -3, 0, 4.5, 10]) {
 }
 check(near(G.dbToTravel(-20, -60, 12), 40 / 72), 'a range outside the X law is linear');
 check(G.travelToDb(0.5, -90, 10) === -10, 'travel to dB rounds to 0.1');
+
+// ---- scrubRate -------------------------------------------------------
+check(G.scrubRate(0).rate === 1 && G.scrubRate(49).rate === 1 && G.scrubRate(0).label === '',
+  "a thumb's own wander changes nothing");
+check([50, 100, 150].every(d => G.scrubRate(d).rate < G.scrubRate(d - 1).rate), 'further away is finer');
+check([60, 120, 400].every(d => G.scrubRate(-d).rate === G.scrubRate(d).rate), 'to either side alike');
+check(G.scrubRate(5000).rate > 0, 'and never stuck');
 
 // ---- formatDb ------------------------------------------------------------
 check(G.formatDb(-90, -90) === '-∞', 'the bottom of the fader is -∞');
