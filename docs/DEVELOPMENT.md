@@ -67,6 +67,7 @@ The `debug` preset writes to `server/build-debug`. The root `server:configure` c
 | Remote faders stay where the finger left them | `node client/tests/remote-moves-tests.mjs` |
 | Phone remote in the browser (server address, Show Mode follow) | `node client/tests/phone-remote-tests.mjs` |
 | Phone mixer fader (law, relative drag, scroll vs. drag) | `node client/tests/phone-mixer-tests.mjs` |
+| Faders go finer as the finger strays sideways | `node client/tests/scrub-rate-tests.mjs` |
 | Server unit suites | Configure with `-DLIVEPLAY_BUILD_TESTS=ON`, build, then run CTest |
 | Audio integration | [E2E guide](../server/tests/e2e/README.md); many suites require an audio device |
 | Documentation site | `npm run generate` from `docs-site/` |

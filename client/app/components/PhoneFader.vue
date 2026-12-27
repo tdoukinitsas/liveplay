@@ -7,7 +7,8 @@
     Touch is relative and has to be meant: the list scrolls vertically, so a
     finger that moves up or down first belongs to the list, and only a
     sideways move takes the fader. The level moves by how far the finger
-    travels, never to where it landed.
+    travels, never to where it landed. Once it has the fader, moving up or
+    down away from it makes it finer (scrubbing, utils/scrubRate.ts).
   -->
   <div
     ref="host"
@@ -22,6 +23,7 @@
     :aria-valuetext="formatGain(db, minDb) + ' dB'"
     @pointerdown="onDown"
     @pointermove="onMove"
+    @touchmove="onTouchMove"
     @pointerup="onUp"
     @pointercancel="onCancel"
     @keydown="onKey"
@@ -40,6 +42,7 @@
         <div class="pf__meter"><span :style="{ width: 100 - levelPct(right.peak.value) + '%' }"></span></div>
       </div>
     </div>
+    <span v-if="scrub" class="pf__scrub" :class="{ 'pf__scrub--left': pos > 0.5 }" aria-hidden="true">{{ scrub }}</span>
     <div class="pf__thumb" :style="{ left: `calc(${pos} * (100% - 32px))` }"><span></span></div>
   </div>
 </template>
@@ -49,6 +52,7 @@ import { computed, ref } from 'vue';
 import { useMixerMeter } from '~/composables/useLiveMeters';
 import { METER_MAX_DB } from '~/utils/meterScale';
 import { dbToPos, dragDb, gestureAxis, formatGain, snapDb } from '~/utils/phoneFader';
+import { scrubRate } from '~/utils/scrubRate';
 
 const props = withDefaults(defineProps<{
   db: number;
@@ -81,9 +85,13 @@ const levelPct = (db: number) => dbToPos(db, props.minDb, METER_MAX_DB) * 100;
 let pointer: number | null = null;
 let startX = 0;
 let startY = 0;
-let startDb = 0;
+let atDb = 0;        // unsnapped, so slow fine moves add up
+let lastX = 0;
+let fine = false;    // this drag went fine: 0.1 dB steps until it ends
 let decided: 'fader' | 'scroll' | 'undecided' = 'undecided';
 const dragging = ref(false);
+/** "½×" and finer while the finger is away from the fader, else ''. */
+const scrub = ref('');
 
 function trackPx(): number {
   return Math.max(1, (host.value?.clientWidth ?? 1) - 32); // the thumb's width
@@ -94,7 +102,9 @@ function onDown(e: PointerEvent) {
   pointer = e.pointerId;
   startX = e.clientX;
   startY = e.clientY;
-  startDb = props.db;
+  lastX = e.clientX;
+  atDb = props.db;
+  fine = false;
   // A mouse means it: take the fader at once, and a click far from the
   // thumb jumps there, as on the desk.
   if (e.pointerType === 'mouse') {
@@ -102,7 +112,7 @@ function onDown(e: PointerEvent) {
     begin(e);
     const r = host.value!.getBoundingClientRect();
     const at = props.minDb + ((e.clientX - r.left - 16) / trackPx()) * (props.maxDb - props.minDb);
-    if (Math.abs(at - props.db) > 3) { startDb = snapDb(at, props.minDb, props.maxDb); emit('input', startDb); }
+    if (Math.abs(at - props.db) > 3) { atDb = snapDb(at, props.minDb, props.maxDb); emit('input', atDb); }
   } else {
     decided = 'undecided';
   }
@@ -119,15 +129,26 @@ function onMove(e: PointerEvent) {
   if (decided === 'undecided') {
     decided = gestureAxis(dx, e.clientY - startY);
     if (decided === 'scroll') { end(); return; }
-    if (decided === 'fader') { begin(e); startX = e.clientX; return; }
+    if (decided === 'fader') { begin(e); lastX = e.clientX; startY = e.clientY; return; }
     return;
   }
   if (decided !== 'fader') return;
   e.preventDefault();
-  emit('input', dragDb(startDb, dx, trackPx(), props.minDb, props.maxDb, e.shiftKey));
+  const { rate, label } = scrubRate(e.clientY - startY);
+  scrub.value = label;
+  if (label || e.shiftKey) fine = true;
+  atDb = dragDb(atDb, e.clientX - lastX, trackPx(), props.minDb, props.maxDb, e.shiftKey ? 0.25 : rate);
+  lastX = e.clientX;
+  emit('input', snapDb(atDb, props.minDb, props.maxDb, fine ? 0.1 : 0.5));
+}
+
+// The list must not take the finger back when it moves up or down to go fine.
+function onTouchMove(e: TouchEvent) {
+  if (dragging.value && e.cancelable) e.preventDefault();
 }
 
 function end() {
+  scrub.value = '';
   pointer = null;
   decided = 'undecided';
   dragging.value = false;
@@ -251,5 +272,19 @@ function onKey(e: KeyboardEvent) {
   margin-top: -1px;
   background: var(--bus, var(--color-accent));
 }
+.pf__scrub {
+  position: absolute;
+  right: 22px;
+  top: 14px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--color-accent);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 14px;
+  pointer-events: none;
+}
+.pf__scrub--left { right: auto; left: 22px; }
 .pf--active .pf__thumb span { transform: scale(1.08); }
 </style>

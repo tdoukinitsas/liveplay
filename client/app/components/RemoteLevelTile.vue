@@ -74,7 +74,8 @@
 
 <script setup lang="ts">
 import type { RemoteControl } from '~/types/remote';
-import { dbToTravel, formatDb, scrubRate, travelToDb } from '~/utils/remoteGrid';
+import { dbToTravel, formatDb, travelToDb } from '~/utils/remoteGrid';
+import { scrubRate } from '~/utils/scrubRate';
 
 const props = defineProps<{
   control: RemoteControl;

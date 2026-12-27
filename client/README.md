@@ -42,7 +42,7 @@ Detached cart/mixer windows and playlist-tab or cart-page pop-outs are additiona
 | `app/composables/useUiMode.ts` | Per-machine editing/show view, and whether this device follows the server's Show Mode |
 | `app/composables/useCompactLayout.ts` | Phone-sized touch layout (`html.is-compact`) |
 | `app/composables/useLocalization.ts` | Translations and locale |
-| `app/utils/` | Meter geometry, DSP display math and shared UI helpers; `hotkeyGuard.ts` decides when a window shortcut stays out of a control's way; `remoteGrid.ts` is the Remote pane's raster (snapping, pushing controls apart) and fader taper and fine scrubbing; `phoneRemote.ts` finds the server from the page address |
+| `app/utils/` | Meter geometry, DSP display math and shared UI helpers; `hotkeyGuard.ts` decides when a window shortcut stays out of a control's way; `remoteGrid.ts` is the Remote pane's raster (snapping, pushing controls apart) and fader taper; `scrubRate.ts` makes every fader finer as the finger strays from it; `phoneRemote.ts` finds the server from the page address |
 | `locales/` | Application locale JSON |
 | `tests/` | Window-bounds, settings-placement, mixer, accent-palette, open-file, audio-format, hotkey-guard, phone-remote and Remote raster checks |
 
