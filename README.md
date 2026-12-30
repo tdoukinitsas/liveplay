@@ -103,6 +103,6 @@ When [reporting a problem](https://github.com/tdoukinitsas/liveplay/issues), inc
 
 ## Developers
 
-[Contributor guide](docs/README.md) · [Build and development](docs/DEVELOPMENT.md) · [Developer API Reference](https://tdoukinitsas.github.io/liveplay/api/) · [API source catalog](docs-site/public/api/reference.json)
+[How to contribute](CONTRIBUTING.md) · [Roadmap](ROADMAP.md) · [Contributor guide](docs/README.md) · [Build and development](docs/DEVELOPMENT.md) · [Developer API Reference](https://tdoukinitsas.github.io/liveplay/api/) · [API source catalog](docs-site/public/api/reference.json)
 
 LivePlay is licensed under AGPL-3.0-only.

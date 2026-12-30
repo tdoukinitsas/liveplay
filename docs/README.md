@@ -1,6 +1,6 @@
 # Contributor documentation
 
-For installation and show operation, start with the [LivePlay README](../README.md).
+For installation and show operation, start with the [LivePlay README](../README.md). To choose an issue, a version and a branch, start with [Contributing](../CONTRIBUTING.md). Planning and releases are covered in the [wiki](https://github.com/tdoukinitsas/liveplay/wiki).
 
 | Guide | Scope |
 |---|---|
