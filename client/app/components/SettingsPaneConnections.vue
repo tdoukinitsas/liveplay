@@ -33,7 +33,12 @@
             />
             <span class="material-symbols-rounded conn-icon" aria-hidden="true">{{ pluginOf(c.plugin)?.icon || 'extension' }}</span>
             <span class="conn-text">
-              <span class="conn-name">{{ c.name }}</span>
+              <span class="conn-name">
+                {{ c.name }}
+                <span v-if="c.remote" class="conn-badge" :title="t('events.connections.remote')">
+                  <span class="material-symbols-rounded" aria-hidden="true">settings_remote</span>{{ t('events.connections.remoteBadge') }}
+                </span>
+              </span>
               <span class="conn-meta">
                 {{ pluginOf(c.plugin)?.label ?? t('events.connections.unknownPlugin', { plugin: c.plugin }) }}
                 · {{ usage.get(c.id) ? t('events.connections.usage', { count: usage.get(c.id)! }) : t('events.connections.unused') }}
@@ -117,6 +122,17 @@
             {{ t('events.connections.enabled') }}
           </label>
           <p class="settings-help">{{ t('events.connections.enabledHelp') }}</p>
+        </div>
+        <!-- Remote control: what makes the Remote pane appear, and the only
+             connections its buttons and faders may use. Off unless asked. -->
+        <div class="settings-field">
+          <label class="settings-label settings-label--checkbox">
+            <input type="checkbox" :checked="draft.remote === true" @change="setDraftRemote(($event.target as HTMLInputElement).checked)" />
+            {{ t('events.connections.remote') }}
+          </label>
+          <p class="settings-help">
+            {{ draftPlugin?.levels?.length ? t('events.connections.remoteHelpLevels') : t('events.connections.remoteHelp') }}
+          </p>
         </div>
 
         <!-- Discovery: pick a device the server can see instead of typing its address. -->
@@ -229,6 +245,7 @@
               :disabled="testing || !testAction"
               @click="runTest"
             />
+            <Btn v-if="testing" icon="close" :text="t('events.connections.cancel')" @click="cancelTest" />
             <span v-if="testResult" class="conn-result" :class="testResult.ok ? 'ok' : 'error'">
               {{ testResult.ok ? t('events.testOk') : t('events.testFailed', { error: testResult.error || '?' }) }}
             </span>
@@ -409,7 +426,15 @@ function startEdit(c: EventConnection) {
   void nextTick(resetTest);
 }
 
+// Stored only when on, so a show without Remote keeps its old shape.
+function setDraftRemote(on: boolean) {
+  if (!draft.value) return;
+  if (on) draft.value.remote = true;
+  else delete draft.value.remote;
+}
+
 function cancelDraft() {
+  cancelTest();
   draft.value = null;
   presetDraft.value = null;
   discovered.value = [];
@@ -490,6 +515,7 @@ function removePreset(p: EventPreset) {
 const testActionId = ref('');
 const testOptions = ref<Record<string, unknown>>({});
 const testing = ref(false);
+let testAbort: AbortController | null = null;
 const testResult = ref<{ ok: boolean; error?: string } | null>(null);
 const testAction = computed(() => findAction(draftPlugin.value, testActionId.value));
 
@@ -503,23 +529,35 @@ watch(draftPlugin, (p) => {
 // A fresh draft (or another action) starts the test form from its defaults;
 // the watch alone would miss a new draft that lands on the same action.
 function resetTest() {
+  cancelTest();
   testOptions.value = defaultsFor(testAction.value?.fields);
   testResult.value = null;
 }
 watch(testAction, resetTest, { immediate: true });
 
+// Stop waiting for a device that doesn't answer; what comes back later is
+// about a test nobody is looking at any more.
+function cancelTest() {
+  testAbort?.abort();
+  testAbort = null;
+  testing.value = false;
+}
+onBeforeUnmount(cancelTest);
+
 async function runTest() {
   const d = draft.value;
   if (!d || !testAction.value) return;
+  const abort = testAbort = new AbortController();
   testing.value = true;
   testResult.value = null;
   try {
-    testResult.value = await testEvent(
+    const result = await testEvent(
       { plugin: d.plugin, action: testAction.value.id, options: testOptions.value, connectionId: d.id },
-      { connection: d },
+      { connection: d, signal: abort.signal },
     );
+    if (testAbort === abort) testResult.value = result;
   } finally {
-    testing.value = false;
+    if (testAbort === abort) cancelTest();
   }
 }
 
@@ -837,4 +875,18 @@ function discardForSignIn() {
   display: flex;
   gap: 8px;
 }
+.conn-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  vertical-align: middle;
+  color: var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 14%, transparent);
+}
+.conn-badge .material-symbols-rounded { font-size: 14px; }
 </style>

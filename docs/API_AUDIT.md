@@ -6,26 +6,26 @@ Scope: the repository's 2.6.0 implementation. Source is authoritative; these fin
 
 | Surface | Discovered | Documented |
 |---|---:|---:|
-| Application HTTP method/path combinations | 142 | 142 |
+| Application HTTP method/path combinations | 149 | 149 |
 | Crow implicit static-file GET route | 1 | 1 |
-| Total HTTP method/path combinations | **143** | **143** |
-| WebSocket client command types | **22** | **22** |
+| Total HTTP method/path combinations | **150** | **150** |
+| WebSocket client command types | **24** | **24** |
 | WebSocket server frame types | **8** | **8** |
-| Operations within server `doc_patch` frames | **34** | **34** |
+| Operations within server `doc_patch` frames | **37** | **37** |
 
-Application routes comprise 134 registrations across 107 distinct paths. Including Crow's static route gives 135 registrations and 108 paths. Compatible GET/POST aliases are grouped into one catalog entry. There are 30 distinct directional WebSocket frame types; the 34 patch operations are subtypes of one of the eight server frames.
+Application routes comprise 141 registrations across 112 distinct paths. Including Crow's static route gives 142 registrations and 113 paths. Compatible GET/POST aliases are grouped into one catalog entry. There are 32 distinct directional WebSocket frame types; the 37 patch operations are subtypes of one of the eight server frames.
 
-Crow's automatic HEAD/OPTIONS handling and the `/ws` upgrade are documented separately from the 143 count. No discovered route is intentionally omitted. No duplicate application method/path registration was found.
+Crow's automatic HEAD/OPTIONS handling, the `/ws` upgrade and the catch-all that serves the phone-remote UI (`--web-root`, only while phone remote is on) are documented separately from the 150 count. No discovered route is intentionally omitted. No duplicate application method/path registration was found.
 
 ## HTTP categories
 
 | Category | Method/path combinations |
 |---|---:|
-| Server and authentication | 10 |
+| Server and authentication | 13 |
 | Users and API tokens | 10 |
 | Configuration and preferences | 8 |
 | Transport and selection | 21 |
-| Projects | 10 |
+| Projects | 12 |
 | Playlist items and carts | 19 |
 | Audio devices and engine cues | 12 |
 | Master and preview | 12 |
@@ -34,7 +34,7 @@ Crow's automatic HEAD/OPTIONS handling and the `/ws` upgrade are documented sepa
 | Filesystem and media | 10 |
 | Project archives | 3 |
 | Framework HTTP behavior | 1 |
-| Events | 7 |
+| Events | 9 |
 
 ## Source evidence
 

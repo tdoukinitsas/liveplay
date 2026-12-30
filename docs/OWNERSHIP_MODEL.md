@@ -10,6 +10,7 @@ LivePlay has server, user and project state, plus machine-local storage and tran
 | Server | Hardware output mappings | `outputs.json` in the server data directory |
 | Server | Accounts, authentication posture, API-token records | `users.json` |
 | Server | The key that seals credentials in show files | `secret.key` in the server data directory |
+| Server | Phone remote: on/off and the Host allow-list. No PIN and no device list: phones sign in with an account | `remote-access.json` in the server data directory |
 | User | Theme, meter display, playback keyboard bindings and workflow preferences | `prefs/<id>.json` on the server |
 | Project | Playlist, groups, carts, bus graph, DSP, fades, target levels and LTC output name | `.liveplay` document |
 | Project | Playlist tabs, cart pages, cart keys (position and pinned), item events, volume automation, event connections and presets (credentials sealed) | `.liveplay` document |
@@ -78,6 +79,8 @@ Supported compatibility fields are accepted/constrained by the current loaders a
 | Window positions, dimensions, maximized state | `userData/liveplay-window-bounds.json` |
 | Pane visibility, expanded pane (restore set) and pane sizes — including the mixer's docked/expanded view | `localStorage['liveplay-workspace-layout']` |
 | Show Mode | `localStorage['liveplay-ui-mode']` |
+| Whether this device follows the server's Show Mode (`'1'`/`'0'`; unset follows on the desktop and not in a browser) | `localStorage['liveplay-follow-show-mode']` |
+| A phone's account token (phone remote); one per address | `localStorage['liveplay.authToken']` of that browser |
 | Locale fallback | `localStorage['liveplay-locale']` |
 | MIDI configuration | `userData/midi-config.json` |
 | Which operator this computer follows, by session (`{id, label}`; the id is used only while its label still matches, since session ids restart with the server) | `localStorage['liveplay.followOperator']` |

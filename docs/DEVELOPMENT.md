@@ -23,10 +23,11 @@ npm run server:build
 npm run dev
 ```
 
-`npm run dev` ensures a server binary exists, then starts Nuxt and Electron. It does not rebuild an existing server binary after C++ changes; run `npm run server:build` for those changes.
+`npm run dev` ensures a server binary exists, then starts Nuxt and Electron. It does not rebuild an existing server binary after C++ changes; run `npm run server:build` for those changes. The server keeps running after the app quits, and the next `npm run dev` joins it again; the terminal then shows its PID, port and start time. After a rebuild, quit the app and use `npm run dev:fresh`.
 
 | Command | Result |
 |---|---|
+| `npm run dev:fresh` | As `npm run dev`, but stop the server left running by an earlier session and start a new one. Whatever it is playing stops |
 | `npm run dev:client` | Start the client without the server build check |
 | `npm run server:run -- --port 4500` | Run the built server with arguments |
 | `npm run dev:all` | Start a standalone server and client development processes |
@@ -58,9 +59,15 @@ The `debug` preset writes to `server/build-debug`. The root `server:configure` c
 | Settings placement | `node client/tests/settings-form-placement-tests.js` |
 | Mixer regressions | `node client/tests/mixer-regression-tests.js` |
 | Opening files from the OS | `node client/tests/open-file-args-tests.js` |
+| Remote mode pointed at this computer's own server | `node client/tests/own-server-tests.js` |
 | Accent palette | `node client/tests/accent-palette-tests.mjs` |
 | Playable formats agree (server, renderer, Electron dialog) | `node client/tests/audio-formats-tests.js` |
 | Which keys reach the transport from a focused control | `node client/tests/hotkey-guard-tests.js` |
+| Remote pane raster and fader taper | `node client/tests/remote-grid-tests.mjs` |
+| Remote faders stay where the finger left them | `node client/tests/remote-moves-tests.mjs` |
+| Phone remote in the browser (server address, Show Mode follow) | `node client/tests/phone-remote-tests.mjs` |
+| Phone mixer fader (law, relative drag, scroll vs. drag) | `node client/tests/phone-mixer-tests.mjs` |
+| Faders go finer as the finger strays sideways | `node client/tests/scrub-rate-tests.mjs` |
 | Server unit suites | Configure with `-DLIVEPLAY_BUILD_TESTS=ON`, build, then run CTest |
 | Audio integration | [E2E guide](../server/tests/e2e/README.md); many suites require an audio device |
 | Documentation site | `npm run generate` from `docs-site/` |
@@ -74,7 +81,7 @@ cmake --build --preset vs2022
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-Use `default` instead of `vs2022` for the Ninja build. There are seventeen registered CTest suites: meter, device_name, device_channels, media_names, data_dir, duck_ledger, show_tabs, secret_headers, secrets, mixer, biquad, dynamics, stereo, drift, topo, envelope and waveform.
+Use `default` instead of `vs2022` for the Ninja build. There are nineteen registered CTest suites: meter, device_name, device_channels, media_names, data_dir, duck_ledger, show_tabs, secret_headers, secrets, remote_access, remote_controls, mixer, biquad, dynamics, stereo, drift, topo, envelope and waveform.
 
 ## Repository map
 

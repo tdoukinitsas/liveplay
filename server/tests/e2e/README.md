@@ -28,7 +28,7 @@ On Windows, use a path such as `C:/Tests/test-signal.wav`. The ordinary signal h
 
 Unless shown otherwise, arguments are `<port> <wavPath>`.
 
-These take only a port, or start a server of their own: `media-import-e2e.js <port>`, `tabs-e2e.js <port>`, `event-presets-e2e.js <port> [serverExe]`, `stability-e2e.js <port> [serverExe] [soakSeconds]`, `audit-fixes-e2e.js <port> [serverExe]` and `credentials-e2e.js <port> [serverExe]`. The last four own their server, so give them a free port; `credentials-e2e.js` also uses the next two ports: a second server that stands in for another machine, and a third whose key file is unusable. None of them needs an audible signal. For `xair-e2e.js`, `XAIR_STRIPS_ONLY=1` writes to the two named strips and nothing else on the desk.
+These take only a port, or start a server of their own: `media-import-e2e.js <port>`, `tabs-e2e.js <port>`, `event-presets-e2e.js <port> [serverExe]`, `stability-e2e.js <port> [serverExe] [soakSeconds]`, `audit-fixes-e2e.js <port> [serverExe]`, `credentials-e2e.js <port> [serverExe]` and `remote-e2e.js <port> [serverExe]`. The last five own their server, so give them a free port; `credentials-e2e.js` also uses the next two ports: a second server that stands in for another machine, and a third whose key file is unusable. None of them needs an audible signal. For `xair-e2e.js`, `XAIR_STRIPS_ONLY=1` writes to the two named strips and nothing else on the desk.
 
 | Script | Coverage / special arguments |
 |---|---|
@@ -54,6 +54,7 @@ These take only a port, or start a server of their own: `media-import-e2e.js <po
 | `events-e2e.js` | Event system (#84): OSC/HTTP delivery, marker timing, pause/resume/end, test fires, connection carry-over, customActions migration; `<port>`, no audio needed |
 | `audit-fixes-e2e.js` | The 2.6.0 RC audit's server fixes: raw-slot cart API and summary.cart, tab-scoped selection, Stop Current Cue, tab-cart runs, cart keys, legacy duck timing and version, customActions migration details, event-only settings, client views; and the RC2 audit's: GO and Up Next under both goContinuesFrom settings, a second Stop Current during a fade, a 2.5 show's carts past slot 16, an RC1 show's duck times; owns its server |
 | `credentials-e2e.js` | Credentials in event connections: masking on every path, keeping what you were shown, sealing on disk, another machine's sign-in prompt, 401 handling, API-token limits (no replacing the show or rewiring a cue's events), no inheritance by another show or another show in the same folder, a cue's own credential never following its connection to a new address, sealed values opening nowhere else, pasted copies keeping their own credential, nothing written in plain text without a key; owns three servers |
+| `remote-e2e.js` | Remote pane against a fake X Air desk on UDP: the layout part (round-trip, made to fit the raster, duplicates dropped, carried in the show header, heard by every window), button fires (steps in order, each through its connection), faders and send levels (set at once, out-of-range and empty moves refused, a hand on the fader ends a running fade), the level watcher (starts with every level, moves reach every pane, a silent desk reported offline and back), the Remote-control connection switch, and an API token reading but not changing the layout; owns its server and its desk |
 | `liveplay-plugin-e2e.js` | LivePlay event plugin: play/pause/resume/stop/Up Next, ducking (measured on the meter), master level, bus fader/mute/sends/routing/processing with fades; `<port>`, plays a quiet tone |
 | `xair-e2e.js` | X Air plugin against a real mixer: crossfades, cap, mute, sends, FX, routing, recorder refusal; `<port> <mixer ip> [strip A] [strip B]`. Restores everything; never above -20 dB on the two strips; never recalls a snapshot |
 | `output-materialise-e2e.js` | Output materialization; `<port>`, skips without a device |
@@ -84,6 +85,7 @@ Each accepts an optional server executable path. Their default points at the Win
 | `users-e2e.js` | Profile pictures and account export/import; runs two servers (`LIVEPLAY_E2E_PORT`, default 4491, and the next port) from a temporary copy of the binary, so it never touches the real users file |
 | `user-prefs-e2e.js` | Profiles and restart; temporarily owns users and prefs |
 | `server-config-e2e.js` | Stored/effective configuration and lock; temporarily owns configuration |
+| `remote-access-e2e.js` | Phone remote: off by default, who may configure it, served UI, Host allow-list, accounts required, the browser gate on REST and the socket, restart; temporarily owns `remote-access.json` (`LIVEPLAY_E2E_PORT` overrides port 4574; optional second argument: a real web root) |
 
 Run these serially. Read their setup/cleanup code before using a binary directory that contains real installation data.
 

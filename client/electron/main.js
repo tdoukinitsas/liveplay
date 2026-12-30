@@ -2,6 +2,7 @@ const { app, BrowserWindow, ipcMain, dialog, shell, Menu, protocol, screen } = r
 const { autoUpdater } = require('electron-updater');
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
 const { spawn, exec } = require('child_process');
 const express = require('express');
 const youtubesearchapi = require('youtube-search-api');
@@ -10,6 +11,7 @@ const ffmpeg = require('fluent-ffmpeg');
 const { promisify } = require('util');
 const https = require('https');
 const execPromise = promisify(exec);
+const { isOwnServerUrl } = require('./own-server');
 
 // A show machine is often offline, and a library that makes a request without
 // listening for its 'error' event turns "no network" into an uncaught
@@ -60,6 +62,8 @@ let liveplayServerExitTimer = null;
 // `--silent` on the app's own command line: launch the local server into the
 // system tray for this session, whatever Settings says.
 const launchedSilent = process.argv.includes('--silent');
+// `npm run dev:fresh`: replace the server left running by an earlier session.
+const FRESH_SERVER_ARG = '--fresh-server';
 
 function liveplayConfigPath() {
   return path.join(app.getPath('userData'), LIVEPLAY_CONFIG_FILENAME);
@@ -580,6 +584,40 @@ function resolveServerBinaryPath() {
   return candidates[0]; // return first as a useful error path
 }
 
+// Development only: say which server this session joined. It outlives the app,
+// so after a rebuild the one still running may be the old binary.
+function logDevReattach(pid, port, lock) {
+  if (app.isPackaged) return;
+  // The server writes seconds, this file an ISO date.
+  const at = lock && lock.pid === pid ? lock.startedAt : null;
+  const started = new Date(typeof at === 'number' ? at * 1000 : at ?? NaN);
+  console.log(
+    `[liveplay-server] DEV: using the server that was already running: pid ${pid ?? 'unknown'}, port ${port}, ` +
+    `started ${Number.isNaN(started.getTime()) ? 'at an unknown time' : started.toLocaleString()}.\n` +
+    '[liveplay-server] DEV: it may be an older build. To replace it, quit the app and run: npm run dev:fresh');
+}
+
+// `npm run dev:fresh`: stop the server in the lockfile and start a new one.
+// Only ever on that explicit request, because it may be playing a show; and
+// only once the process and its own answer both say it is the one we recorded.
+async function replaceDevServer() {
+  const lock = readLiveplayLock();
+  if (lock) {
+    const health = await readServerHealth(lock.port);
+    const ours = isPidAlive(lock.pid) && await isServerProcess(lock.pid);
+    if (ours && health && (health.pid ?? lock.pid) === lock.pid) {
+      console.log('[liveplay-server] DEV: replacing pid', lock.pid, 'on port', lock.port);
+      liveplayServerPid  = lock.pid;
+      liveplayServerPort = lock.port;
+      await stopLiveplayServer();
+    } else if (ours || health) {
+      console.warn(`[liveplay-server] DEV: not stopping anything: the lockfile says pid ${lock.pid} on port ${lock.port}, ` +
+                   (health ? `but pid ${health.pid ?? 'unknown'} answers there.` : 'but nothing answers there.'));
+    }
+  }
+  await startLiveplayServer();
+}
+
 // Passive: probe the lockfile and adopt the running server if there is
 // one, but do NOT spawn a new one. Called at startup so users who quit
 // the renderer while the detached server kept running rejoin
@@ -595,6 +633,7 @@ async function tryReattachLiveplayServer() {
   const pid = health && (health.pid ?? (isPidAlive(lock.pid) ? lock.pid : null));
   if (pid) {
     console.log('[liveplay-server] reattaching to pid', pid, 'on port', lock.port);
+    logDevReattach(pid, lock.port, lock);
     liveplayServerPid  = pid;
     liveplayServerPort = lock.port;
     notifyServerStateChange();
@@ -631,6 +670,7 @@ async function launchLiveplayServer() {
   const running = await readServerHealth(cfg.localPort);
   if (running) {
     console.log('[liveplay-server] already running on port', cfg.localPort, 'pid', running.pid);
+    logDevReattach(running.pid, cfg.localPort, null);
     liveplayServerPid  = running.pid;
     liveplayServerPort = cfg.localPort;
     if (running.pid) writeLiveplayLock(running.pid, cfg.localPort);
@@ -663,6 +703,11 @@ async function launchLiveplayServer() {
     '--port',    String(cfg.localPort),
     '--pidfile', lockPath,
   ];
+  // Phone remote: the server hands this same renderer to a phone, so it needs
+  // to know where the build is. Serving it is still off until the operator
+  // turns phone remote on in Settings.
+  const webRoot = webUiRoot();
+  if (webRoot) serverArgs.push('--web-root', webRoot);
   try {
     if (silent) {
       // No console or Terminal window: the server puts its own icon in the
@@ -844,6 +889,36 @@ function notifyServerStateChange() {
 }
 
 // IPC: renderer reads/writes config and queries state.
+// The built renderer, as a directory the server process can read. Packaged, it
+// is unpacked beside app.asar (see asarUnpack in package.json): the server is
+// a separate program and cannot see inside the archive. Null when there is no
+// build (a dev session on the Nuxt dev server), in which case the server just
+// does not serve a UI.
+function webUiRoot() {
+  const dir = path.join(__dirname, '..', '.output', 'public')
+    .replace(/app\.asar(?=[\\/])/, 'app.asar.unpacked');
+  try {
+    return fs.existsSync(path.join(dir, 'index.html')) ? dir : null;
+  } catch {
+    return null;
+  }
+}
+
+// This computer's LAN addresses, for the phone-remote QR code. IPv4 only and
+// no loopback or link-local: those are not addresses a phone on the venue
+// Wi-Fi can reach.
+ipcMain.handle('liveplay-server:lan-addresses', () => {
+  const out = [];
+  for (const [name, list] of Object.entries(os.networkInterfaces())) {
+    for (const a of list || []) {
+      if (a.internal || a.family !== 'IPv4' && a.family !== 4) continue;
+      if (a.address.startsWith('169.254.')) continue;
+      out.push({ interface: name, address: a.address });
+    }
+  }
+  return out;
+});
+
 ipcMain.handle('liveplay-server:get-config', () => ({ ...readLiveplayConfig(), launchedSilent }));
 
 ipcMain.handle('liveplay-server:set-config', async (_e, incoming) => {
@@ -859,8 +934,10 @@ ipcMain.handle('liveplay-server:set-config', async (_e, incoming) => {
 
   writeLiveplayConfig(next);
 
-  // If switching to remote, stop any running local server.
-  if (next.mode === 'remote' && (liveplayServerProc || liveplayServerPid)) await stopLiveplayServer();
+  // If switching to remote, stop any running local server, unless it is the
+  // very one the address points at.
+  if (next.mode === 'remote' && (liveplayServerProc || liveplayServerPid) &&
+      !isOwnServerUrl(next.remoteUrl, liveplayServerPort)) await stopLiveplayServer();
   // Do NOT auto-start in local mode here — the caller (ensure-running) is
   // responsible for starting the server so it isn't spawned twice.
 
@@ -876,9 +953,11 @@ ipcMain.handle('liveplay-server:get-status', () => liveplayServerStatus());
 ipcMain.handle('app:relaunch', () => {
   // An AppImage runs from a mount that goes away with this process, so the
   // file itself has to be started again, not the program inside it.
+  // Replacing the server was asked for once, not on every restart of the app.
+  const args = process.argv.slice(1).filter((a) => a !== FRESH_SERVER_ARG);
   app.relaunch(process.env.APPIMAGE
-    ? { execPath: process.env.APPIMAGE, args: process.argv.slice(1) }
-    : undefined);
+    ? { execPath: process.env.APPIMAGE, args }
+    : { args });
   app.exit(0);
   return true;
 });
@@ -2590,6 +2669,7 @@ const menuTranslations = Object.entries(localeFiles).reduce((acc, [code, data]) 
     newProject: data.menu.newProject,
     openProject: data.menu.openProject,
     openRecent: data.menu.openRecent || 'Open Recent',
+    edit: data.menu.edit || 'Edit',
     clearRecentProjects: data.menu.clearRecentProjects || 'Clear Recently Opened',
     noRecentProjects: data.menu.noRecentProjects || 'No Recent Projects',
     saveProject: data.menu.saveProject,
@@ -2750,9 +2830,26 @@ function createMenu(locale = 'en', isDev = false) {
         }
       ]
     },
-    // On macOS the clipboard keys belong to this menu: without it Cmd+C, V, X, A
-    // and Z do nothing in a text field.
-    ...(isMac ? [{ role: 'editMenu' }] : []),
+    // Cut, copy, paste and select-all in text fields. On macOS these keys
+    // reach a field only through an Edit menu: without one, nothing can be
+    // pasted anywhere in the app (a server address, a password). The page
+    // sees each key first, so the workspace's own Cmd+A/C/V on cues, which
+    // calls preventDefault, keeps working; in a field it leaves the key here.
+    {
+      label: t.edit,
+      submenu: [
+        { role: 'undo' },
+        { role: 'redo' },
+        { type: 'separator' },
+        { role: 'cut' },
+        { role: 'copy' },
+        { role: 'paste' },
+        ...(process.platform === 'darwin' ? [{ role: 'pasteAndMatchStyle' }] : []),
+        { role: 'delete' },
+        { type: 'separator' },
+        { role: 'selectAll' },
+      ]
+    },
     {
       label: t.view,
       submenu: [
@@ -3100,7 +3197,10 @@ ipcMain.handle('download-update', async () => {
 ipcMain.handle('install-update', async () => {
   // The server runs from the folder being replaced. Left running it blocks the
   // Windows installer, and on Linux the new app would go on using the old one.
-  if (readLiveplayConfig().mode === 'local') await stopLiveplayServer();
+  // Remote mode can be using this computer's own server, too.
+  const cfg = readLiveplayConfig();
+  if (cfg.mode === 'local' ||
+      (liveplayServerPid && isOwnServerUrl(cfg.remoteUrl, liveplayServerPort))) await stopLiveplayServer();
   // The user already opted into the update, so bypass the close veto /
   // quit-confirmation dialog and let electron-updater quit + relaunch.
   quitConfirmed = true;
@@ -4006,7 +4106,8 @@ if (!gotTheLock) {
     // Spawning a fresh server is deferred until the user explicitly picks
     // Local mode in the welcome screen — otherwise we'd briefly spawn a
     // server even for users who only ever use Remote mode.
-    void tryReattachLiveplayServer();
+    if (!app.isPackaged && process.argv.includes(FRESH_SERVER_ARG)) await replaceDevServer();
+    else void tryReattachLiveplayServer();
 
     // Best-effort firewall rules so LAN discovery's inbound UDP isn't dropped
     // (no-op on non-Windows, and without administrator rights).

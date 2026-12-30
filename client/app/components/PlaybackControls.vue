@@ -345,6 +345,49 @@ const handlePlayNext = () => {
   gap: var(--spacing-sm);
 }
 
+/* Phone (html.is-compact): MainWorkspace moves this bar to the bottom, by
+   the thumbs. What is playing on top, full width and stacked; under it GO
+   (wide) and Stop All side by side. The output meters live in the Mixer tab. */
+html.is-compact .playback-controls {
+  height: auto;
+  min-height: 0;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--spacing-xs);
+  padding: var(--spacing-xs) max(var(--spacing-sm), env(safe-area-inset-right))
+           var(--spacing-xs) max(var(--spacing-sm), env(safe-area-inset-left));
+  border-bottom: none;
+  border-top: 1px solid var(--color-border);
+
+  .active-cues {
+    order: -1;
+    padding: 0;
+    max-height: 28dvh;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+  .no-cues { display: none; }
+  .cue-list { flex-direction: column; align-items: stretch; }
+  .controls-left {
+    display: grid;
+    grid-template-columns: 3fr 2fr;
+    gap: var(--spacing-sm);
+  }
+  .control-btn {
+    width: 100%;
+    height: auto;
+    min-height: 56px;
+    justify-content: center;
+    padding: var(--spacing-sm);
+    font-size: 15px;
+    line-height: 1.2;
+    touch-action: manipulation;
+  }
+  /* Room for the words again: the container query hides them below 1050px. */
+  .control-label, .next-in-badge { display: inline; }
+  .output-meters { display: none; }
+}
+
 /* Show Mode — bigger GO / Stop-All buttons. The controls bar grows a little
    taller to fit them; preview card and stop button are also enlarged. */
 .playback-controls.show-mode {

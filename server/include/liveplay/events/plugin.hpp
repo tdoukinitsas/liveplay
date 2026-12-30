@@ -135,6 +135,32 @@ struct OptionsResult {
     std::string error;
 };
 
+// ---- Live levels (the Remote pane) -------------------------------------------
+// A level an operator moves by hand from the Remote pane: an X Air channel's
+// fader, a bus send. A plugin declares the kinds it has in its schema under
+// "levels" (docs/EVENT_PLUGINS.md, "Live levels"); the pane draws a fader for
+// each control that uses one, sends what the operator moves to set_level(), and
+// follows the device through read_levels().
+
+// What a level control points at: one of the schema's "levels" ids, and the
+// values of that kind's fields (which strip, which send).
+struct LevelTarget {
+    std::string kind;
+    json        options = json::object();
+};
+
+// Where a level is now. nullopt: the device didn't say (or, for `muted`, the
+// target has no mute, as a send hasn't).
+struct LevelValue {
+    std::optional<double> db;
+    std::optional<bool>   muted;
+};
+
+struct LevelsRead {
+    std::vector<LevelValue> values;   // one per target, in order
+    std::string             error;    // the device didn't answer at all
+};
+
 class Plugin {
 public:
     virtual ~Plugin() = default;
@@ -185,6 +211,32 @@ public:
         (void)connection; (void)values;
         OptionsResult r;
         r.error = "no option source '" + source + "'";
+        return r;
+    }
+
+    // Move a live level now: `db` (already under the kind's "maxFrom"),
+    // `muted`, or both. Called often while a fader is dragged, from the
+    // Remote service's one writer thread (never a lane), latest value first:
+    // send and return, don't wait for an answer. A running fade on the same
+    // level should give way to the hand on the fader. Declare the kinds in the
+    // schema's "levels".
+    virtual Result set_level(const json& connection, const LevelTarget& target,
+                             std::optional<double> db, std::optional<bool> muted) {
+        (void)connection; (void)target; (void)db; (void)muted;
+        return Result::fail("this plugin has no live levels");
+    }
+
+    // Where each target is now, read from the device, so the Remote pane
+    // follows a fader moved at the desk. Called a few times a second while a
+    // Remote pane is open, from one watcher thread; keep the wait bounded (a
+    // few hundred ms). Only for kinds declared with "feedback": true; the
+    // others show what LivePlay last sent. `values` must hold one entry per
+    // target, in order.
+    virtual LevelsRead read_levels(const json& connection, const std::vector<LevelTarget>& targets) {
+        (void)connection;
+        LevelsRead r;
+        r.values.resize(targets.size());
+        r.error = "this plugin can't read levels";
         return r;
     }
 };

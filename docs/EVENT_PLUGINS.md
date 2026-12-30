@@ -168,6 +168,14 @@ If your action takes time to *start* (a TCP handshake, say), connect lazily on t
       "summary": "{address}",        // optional one-line list summary; {fieldId} is replaced by the value
       "testOnly": false,             // optional: only for the connection editor's Test (see below)
       "fields": [ Field, ... ] }
+  ],
+  "levels": [                        // optional: live faders for the Remote pane (section 4)
+    { "id": "fader", "label": "Fader", "summary": "{strip}",
+      "min": -90, "max": 10, "unit": "dB",
+      "maxFrom": "maxLevelDb",       // optional: a number field of the connection that caps it lower
+      "mute": true,                  // true, false, or a field id: a mute button only when that field is filled in
+      "feedback": true,              // read_levels() can read it back from the device
+      "fields": [ Field, ... ] }     // which strip, which send: the values arrive as LevelTarget.options
   ]
 }
 ```
@@ -218,6 +226,8 @@ A **Field** (build it with `field(id, label, type, extra)`):
 | `eventPlugins.<plugin>.connection.<field>.label`, `.help` | a connection field |
 | `eventPlugins.<plugin>.fields.<field>.label`, `.help` | an action field (list-row fields too) |
 | `eventPlugins.<plugin>.options.<field>.<value>` | an enum option's label (`.` in the value written as `_`) |
+| `eventPlugins.<plugin>.levels.<level>` | a live level kind's label |
+| `eventPlugins.<plugin>.levelSummaries.<level>` | a live level kind's `summary` template |
 
 Ids and values are never translated; they're what gets saved. For a built-in plugin, add its English keys to `en.json` and translations to the other locales. Keep labels short, and leave standard industry terms (GO, CC, Universe) as they are.
 
@@ -258,6 +268,23 @@ ramps_.start(key, from, to, seconds, [=](double v) { send(v); });
 ```
 
 `start` calls the setter every 20 ms, then once more with exactly `to`, on the ramp thread, and returns at once. A new ramp on the same `key` replaces the running one (the newest cue wins, as on a desk). `seconds <= 0`, or `from == to`, calls the setter once with `to`, immediately. Choose the domain you interpolate in: the X Air plugin ramps faders in **dB** (even loudness steps) and FX parameters in the knob's 0..1 travel. Read the current value from the device for `from` when you can; when you can't, and the steps don't save, start a replacing fade from `ramps_.current(key)` (where the running one is now) rather than from a saved value, or a re-fired fade jumps back. Call `ramps_.cancel()` in your `reset()` and `ramps_.stop()` in your `stop()`.
+
+### Live levels: faders on the Remote pane
+
+The Remote pane is a grid of buttons and faders an operator lays out for a show, mostly to work a desk from a phone or tablet. A button fires event steps through `execute()`, as any event does, so every plugin already works there. A **fader** needs more: declare the kinds of level your device has under `"levels"` in the schema (section 3), and implement
+
+```cpp
+Result     set_level(const json& connection, const LevelTarget& target,
+                     std::optional<double> db, std::optional<bool> muted) override;
+LevelsRead read_levels(const json& connection, const std::vector<LevelTarget>& targets) override;
+```
+
+`LevelTarget` is `{ kind, options }`: one of your `levels` ids, and the values of that kind's `fields` (placeholders are not substituted; there is no cue).
+
+- **`set_level`** is called while the operator drags, from the Remote service's one writer thread (never a lane), with only the latest value: older moves are dropped. `db` is already held under the connection's `maxFrom` field, when the kind names one; either argument may be missing. Send and return, without waiting for an answer. A running `Ramps` fade on the same level should give way: a zero-length `ramps_.start` on its key replaces it (the hand on the fader wins).
+- **`read_levels`** lets the pane follow a fader moved at the desk. It is called about four times a second while at least one Remote pane with a fader on your connection is open, and never otherwise. Return one `LevelValue{db, muted}` per target, in order; leave a value empty when the device didn't say, or set `error` when it didn't answer at all (the faders then show as offline). Keep the wait bounded, a few hundred ms. Only kinds declared `"feedback": true` are read; the others show what LivePlay last sent.
+
+Only connections the operator marked **Remote control** (`"remote": true`, section 9) are offered on the pane. The X Air plugin is the worked example (`fader`: a strip's fader and mute; `send`: a strip's send to a bus); the OSC plugin's `level` drives any address, scaled as a fader position, dB or linear gain, with no read-back. The routes (`PUT /api/project/remote`, `POST /api/project/remote/controls/<id>/fire`, `POST /api/project/remote/controls/<id>/level`) and the WebSocket messages (`remote_watch`, `remote_level`, doc_patch `remote_levels`, `remote_layout_changed`) are in the API reference.
 
 ### Network helpers
 
@@ -415,6 +442,7 @@ Saved projects store your plugin's `id`, action ids, field ids and option values
 "eventConnections": [
   { "id": "uuid", "name": "Lighting desk", "plugin": "osc", "enabled": true,
     "config": { "host": "192.168.1.50", "port": 8000 },
+    "remote": true,               // optional: offered on the Remote pane (which shows only when one is)
     // Optional: named settings any event on this connection can reuse.
     "presets": [
       { "id": "uuid", "name": "House to half", "action": "message",
@@ -431,6 +459,24 @@ Saved projects store your plugin's `id`, action ids, field ids and option values
     "options": { "address": "/eos/cue/12/go", "args": [] } }
 ]
 ```
+
+```jsonc
+// Project root: the Remote pane's layout, on a grid of `columns` (2..12)
+"remote": {
+  "columns": 4,
+  "controls": [
+    { "id": "c1a2b3c4d", "kind": "action", "label": "Band", "color": "#e0457b", "icon": "music_note",
+      "x": 0, "y": 0, "w": 2, "h": 1,
+      // Fired in order, like an event each (a preset id works as on events)
+      "steps": [ { "connectionId": "uuid", "action": "snapshot", "options": { "snapshot": 2 } } ] },
+    { "id": "c5e6f7g8h", "kind": "level", "label": "Vox", "x": 2, "y": 0, "w": 1, "h": 3,
+      "connectionId": "uuid", "level": "fader", "options": { "strip": "ch/01" } },
+    { "id": "c9i0j1k2l", "kind": "label", "label": "Monitors", "x": 0, "y": 1, "w": 2, "h": 1 }
+  ]
+}
+```
+
+The server cleans the layout on every write: a repeated id keeps only its first control, cells are clamped into the grid, a control's size is limited, and header-type options are dropped (a Remote button can't carry credentials). Controls may not overlap; the client keeps them apart by pushing the ones below down.
 
 **Presets.** An event with a `presetId` takes its action and options from that preset on its connection when it fires, so a plugin never sees the difference: `job.action` and `job.options` arrive already resolved. If the event has options of its own, they override the preset's single fields. A preset that no longer exists stops the event with an error rather than firing something else.
 

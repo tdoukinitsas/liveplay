@@ -146,7 +146,7 @@
           {{ mode === 'remote'
               ? t('welcome.connectedTo', { url: serverUrlDisplay })
               : t('welcome.connectedLocal') }}
-          <button class="link-button" @click="changeMode">{{ t('welcome.changeMode') }}</button>
+          <button v-if="!inBrowser" class="link-button" @click="changeMode">{{ t('welcome.changeMode') }}</button>
         </p>
         <div class="welcome-actions">
           <button class="welcome-button primary" @click="handleNewProject">
@@ -230,10 +230,17 @@
 <script setup lang="ts">
 import { version as buildVersion } from '~~/package.json';
 import ServerFilePickerModal from './ServerFilePickerModal.vue';
+import { IN_BROWSER } from '~/composables/useLiveplayServer';
 
-const { createNewProject, openProject, tryRejoinExistingProject } = useProject();
+const { createNewProject, openProject, openServerUnreachable, tryRejoinExistingProject } = useProject();
 const { t } = useLocalization();
 const server = useLiveplayServer();
+
+// A phone or tablet opened the page the server served: there is exactly one
+// server (the one that served it), so the local/remote choice and discovery
+// make no sense. It goes straight to the project stage and joins the show the
+// moment the socket is up — which, on a fresh phone, is after pairing.
+const inBrowser = IN_BROWSER;
 
 // Three-stage flow: mode picker → (optional remote address) → project picker.
 type Stage = 'mode' | 'remote' | 'project';
@@ -299,7 +306,44 @@ const pickerIntent        = ref<'new' | 'open'>('open');
 // The build's own version, so a browser (or the moment before Electron answers)
 // shows the real number rather than a constant nobody remembers to bump.
 const appVersion = ref<string>(buildVersion);
+let stopProjectSub: (() => void) | null = null;
+let rejoinTimer: ReturnType<typeof setInterval> | null = null;
+const REJOIN_POLL_MS = 10_000;
 onMounted(async () => {
+  if (inBrowser) {
+    mode.value = 'remote';
+    stage.value = 'project';
+    // One rejoin at a time. A request that arrives while one is in flight is
+    // not dropped: that one may have asked just before the show opened, so ask
+    // once more when it is done.
+    let rejoining = false;
+    let rejoinAgain = false;
+    const rejoin = async () => {
+      if (rejoining) { rejoinAgain = true; return; }
+      rejoining = true;
+      try {
+        do {
+          rejoinAgain = false;
+          if (await tryRejoinExistingProject()) return;
+        } while (rejoinAgain);
+      } finally { rejoining = false; }
+    };
+    watch(() => server.connected, (up) => { if (up) void rejoin(); }, { immediate: true });
+    // A phone usually connects before the show computer has a show open. The
+    // project's own patch handler ignores everything while no show is open, so
+    // listen here: when the computer opens (or starts) a show, join it.
+    stopProjectSub = server.onDocPatch((patch: any) => {
+      if (patch?.op === 'project_changed') void rejoin();
+    });
+    // And ask now and then as well. The broadcast is missed while the socket
+    // is down (a phone that slept, Wi-Fi that dropped), and a phone must not
+    // sit here for good with a show open on the computer.
+    rejoinTimer = setInterval(() => {
+      if (!document.hidden) void rejoin();
+    }, REJOIN_POLL_MS);
+    return;
+  }
+
   if (import.meta.client && (window as any).electronAPI?.getAppVersion) {
     appVersion.value = await (window as any).electronAPI.getAppVersion();
   }
@@ -348,7 +392,7 @@ onMounted(async () => {
       stage.value = 'project';
       nextTick(async () => {
         const ok = await openProject(welcomeOpenPath!);
-        if (!ok) alert(t('welcome.openProjectFailed'));
+        if (!ok) alert(openFailedText(welcomeOpenPath!));
       });
     } else if (welcomeIntent === 'new' || welcomeIntent === 'open') {
       try { sessionStorage.removeItem('liveplay:welcomeIntent'); } catch {}
@@ -406,7 +450,7 @@ async function handlePendingFileOpen(p: { path: string; kind: 'liveplay' | 'lpa'
       if (!(await ensureLocalServer())) { stage.value = 'mode'; return; }
       const ok = await openProject(p.path);
       if (!ok) {
-        connectionError.value = t('welcome.connectionFailed');
+        connectionError.value = openFailedText(p.path);
         stage.value = 'mode';
       }
       // On success openProject sets currentProject and this screen unmounts.
@@ -432,6 +476,8 @@ watch(pendingFileOpen, (p) => {
 
 onUnmounted(() => {
   if (stopDiscoverySub) { try { stopDiscoverySub(); } catch {} stopDiscoverySub = null; }
+  if (stopProjectSub) { stopProjectSub(); stopProjectSub = null; }
+  if (rejoinTimer) { clearInterval(rejoinTimer); rejoinTimer = null; }
 });
 
 // Get theme from app state (works even when no project is open)
@@ -689,6 +735,14 @@ function recentProjectStartPath(): string {
   return first?.folderPath || (first?.path ? projectFolder(first.path) : '');
 }
 
+// What to say when openProject failed. A server that never answered says
+// nothing about the file, so the file is not blamed for it.
+function openFailedText(path: string, failed = t('welcome.openProjectFailed')): string {
+  return openServerUnreachable.value
+    ? t('welcome.openServerUnreachable', { path, url: server.serverUrl })
+    : failed;
+}
+
 async function openRecentProject(project: RecentProject) {
   if (!project.path) return;
 
@@ -696,7 +750,7 @@ async function openRecentProject(project: RecentProject) {
 
   if (!ok) {
     console.warn('[welcome] failed to open recent project:', project.path);
-    alert(t('welcome.openRecentFailed', { path: project.path }));
+    alert(openFailedText(project.path, t('welcome.openRecentFailed', { path: project.path })));
   }
 }
 
@@ -740,7 +794,7 @@ const onPickerPick = async (fullPath: string) => {
     if (!ok) alert(t('welcome.createProjectFailed'));
   } else {
     const ok = await openProject(fullPath);
-    if (!ok) alert(t('welcome.openProjectFailed'));
+    if (!ok) alert(openFailedText(fullPath));
   }
 };
 
@@ -787,7 +841,7 @@ if (import.meta.client && (window as any).electronAPI) {
   (window as any).electronAPI.onMenuOpenRecentProject(async (_e: any, projectPath: string) => {
     if (stage.value !== 'project' || !projectPath) return;
     const ok = await openProject(projectPath);
-    if (!ok) alert(t('welcome.openProjectFailed'));
+    if (!ok) alert(openFailedText(projectPath));
   });
 }
 </script>

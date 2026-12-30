@@ -151,6 +151,14 @@ struct ControlServerConfig {
     // nothing until somebody removed a flag they cannot see.
     nlohmann::json boot_effective = nlohmann::json::object();
     nlohmann::json boot_sources   = nlohmann::json::object();
+
+    // Phone remote (see core/remote_access.hpp). Where its state lives
+    // (remote-access.json in the data directory; empty = in memory only), and
+    // the folder holding the built renderer to hand to browsers while remote
+    // access is on. The desktop app passes --web-root; a server started
+    // without one still pairs devices but serves no UI.
+    std::string remote_access_file;
+    std::string web_root;
 };
 
 class ControlServer {

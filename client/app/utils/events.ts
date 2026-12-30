@@ -192,6 +192,8 @@ export function copyEventsWithNewIds(events: ItemEvent[] | undefined): ItemEvent
 //   eventPlugins.<plugin>.connection.<field>.label | .help
 //   eventPlugins.<plugin>.fields.<field>.label | .help   (list rows too)
 //   eventPlugins.<plugin>.options.<field>.<value>   enum option label
+//   eventPlugins.<plugin>.levels.<level>            live level label (Remote)
+//   eventPlugins.<plugin>.levelSummaries.<level>    its summary template
 //
 // Anything without a key keeps the server's English, so a plugin nobody has
 // translated yet still reads fine. Values ('.' replaced by '_') and ids are
@@ -225,6 +227,12 @@ export function localizeSchema(
       label: tr(`${base}.actions.${a.id}`) ?? a.label,
       summary: a.summary === undefined ? undefined : (tr(`${base}.summaries.${a.id}`) ?? a.summary),
       fields: (a.fields ?? []).map(f => field(f, 'fields')),
+    })),
+    levels: plugin.levels?.map(l => ({
+      ...l,
+      label: tr(`${base}.levels.${l.id}`) ?? l.label,
+      summary: l.summary === undefined ? undefined : (tr(`${base}.levelSummaries.${l.id}`) ?? l.summary),
+      fields: (l.fields ?? []).map(f => field(f, 'fields')),
     })),
   };
 }

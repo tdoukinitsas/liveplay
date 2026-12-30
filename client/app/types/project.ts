@@ -1,3 +1,4 @@
+import type { RemoteLayout, RemoteLimits } from './remote';
 import type { EventConnection, ItemEvent } from './events';
 
 // Base item interface that all items extend from
@@ -585,6 +586,14 @@ export interface Project {
    * wiped. Undefined only while it has not been read from the server yet.
    */
   eventConnections?: EventConnection[];
+  /**
+   * The Remote pane's raster of buttons and faders. Edited through PUT
+   * /api/project/remote and mirrored here for the same reason as the
+   * connections; undefined while not read from the server yet.
+   */
+  remote?: RemoteLayout;
+  /** What the server accepts for `remote`, from the header. */
+  remoteLimits?: RemoteLimits;
   createdAt: string;
   lastModified: string;
 }

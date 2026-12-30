@@ -5,7 +5,7 @@
        needing to know it is resizable. -->
   <div
     class="main-workspace"
-    :class="{ 'show-mode': uiMode === 'playback' }"
+    :class="{ 'show-mode': uiMode === 'playback', 'main-workspace--compact': isCompact }"
     :style="{ '--properties-panel-height': propertiesHeight + 'px' }"
   >
     <!-- Show Mode reuses the full editor layout (header, transport, resizable/
@@ -64,7 +64,7 @@
 
     <PlaybackControls />
 
-    <!-- One flex row, always in the order playlist | cart | mixer. Every pane
+    <!-- One flex row, always in the order playlist | cart | mixer | remote. Every pane
          that is not away in its own window has an EDGE on its left and, when
          open, its body. The leftmost open pane stretches (flex: 1, min-width
          0); every open pane to its right carries an explicit px width with
@@ -112,6 +112,7 @@
         >
           <PlaylistView v-if="item.pane === 'playlist'" />
           <CartPlayer v-else-if="item.pane === 'cart'" />
+          <RemotePane v-else-if="item.pane === 'remote'" />
           <MixerPanel v-else :mode="mixerMode" @mode="onMixerMode" />
         </div>
         <!-- Every pane collapsed: the bars stay at their edges and this takes
@@ -141,6 +142,9 @@
       ><span class="resize-grip-h" aria-hidden="true"></span></div>
       <PropertiesPanel />
     </template>
+
+    <!-- Phone: one pane at a time, chosen here. -->
+    <WorkspaceBar v-if="isCompact" deck />
 
     <ProgressModal
       :visible="progressModal.visible"
@@ -180,7 +184,7 @@ import { shouldIgnoreHotkey } from '~/utils/hotkeyGuard';
 import LocationChoiceModal from './LocationChoiceModal.vue';
 import ServerFilePickerModal from './ServerFilePickerModal.vue';
 import {
-  CART_DEFAULT_PX, MIXER_DEFAULT_PX, PROPERTIES_DEFAULT_PX, PANE_ORDER,
+  CART_DEFAULT_PX, MIXER_DEFAULT_PX, REMOTE_DEFAULT_PX, PROPERTIES_DEFAULT_PX, PANE_ORDER,
   type PaneId, type PaneSet,
 } from '~/composables/useWorkspaceLayout';
 
@@ -206,6 +210,11 @@ const { t } = useLocalization();
 const server = useLiveplayServer();
 const { uiMode } = useUiMode();
 
+// Phone-sized touch screen: one pane at a time. Entering compact with several
+// panes docked expands the leftmost (the layout model's own one-pane state,
+// so leaving compact offers Restore to put the rest back).
+const { isCompact } = useCompactLayout();
+
 // Progress modal state
 const progressModal = ref({
   visible: false,
@@ -219,11 +228,18 @@ const progressModal = ref({
 // workspace bar — is changing the same state, and persistence is one watcher.
 const {
   panes, restoreSet, dockedPanes, flexPane,
-  cartWidth, mixerWidth, propertiesHeight,
+  cartWidth, mixerWidth, remoteWidth, propertiesHeight,
   cartDetached, mixerDetached,
-  showPane, setPaneOpen, expandPane, restorePanes, isDetached,
+  showPane, setPaneOpen, expandPane, restorePanes, inRow,
   persistLayout, flushLayout,
 } = useWorkspaceLayout();
+
+// The count is watched too: Remote leaves the row when its last connection is
+// switched off, and a phone showing it would be left with no pane at all.
+watch([isCompact, () => dockedPanes.value.length], ([compact, docked]) => {
+  if (!compact || docked === 1) return;
+  expandPane(flexPane.value ?? 'playlist');
+}, { immediate: true });
 // 'full' whenever the mixer is the pane that stretches — the one state in
 // which its channel view has the room it needs.
 const { mixerMode } = useMixerView();
@@ -233,9 +249,10 @@ const workspaceEl = ref<HTMLElement | null>(null);
 // Splitter geometry.
 // The mixer's floor is its header: Add Bus, Hardware Outputs and the window
 // controls have to fit as icons beside the two pinned strips.
-const PANE_MIN_PX: Record<PaneId, number> = { playlist: 240, cart: 300, mixer: 280 };
+// The Remote pane's floor is two thumb-sized columns of buttons.
+const PANE_MIN_PX: Record<PaneId, number> = { playlist: 240, cart: 300, mixer: 280, remote: 240 };
 const PANE_DEFAULT_PX: Record<PaneId, number> = {
-  playlist: 0, cart: CART_DEFAULT_PX, mixer: MIXER_DEFAULT_PX,
+  playlist: 0, cart: CART_DEFAULT_PX, mixer: MIXER_DEFAULT_PX, remote: REMOTE_DEFAULT_PX,
 };
 const HANDLE_PX = 10;             // an open pane's splitter — keep in step with .resize-handle
 const BAR_PX = 28;                // a collapsed pane's bar — keep in step with .resize-handle--bar
@@ -244,21 +261,23 @@ const BAR_PX = 28;                // a collapsed pane's bar — keep in step wit
 // what stops a pointer resting on the line from flipping it on every move.
 const REOPEN_MARGIN_PX = 40;
 const PANE_ICON: Record<PaneId, string> = {
-  playlist: 'queue_music', cart: 'grid_view', mixer: 'instant_mix',
+  playlist: 'queue_music', cart: 'grid_view', mixer: 'instant_mix', remote: 'settings_remote',
 };
 const PANE_TITLE_KEY: Record<PaneId, string> = {
-  playlist: 'playlist.title', cart: 'cart.title', mixer: 'mixer.title',
+  playlist: 'playlist.title', cart: 'cart.title', mixer: 'mixer.title', remote: 'remote.title',
 };
 const paneName = (p: PaneId) => t(PANE_TITLE_KEY[p]);
 
 // Only the cart and the mixer ever have a fixed width of their own; the
 // playlist is only ever sized as the pane that stretches.
 function paneWidth(p: PaneId): number {
-  return p === 'cart' ? cartWidth.value : p === 'mixer' ? mixerWidth.value : 0;
+  return p === 'cart' ? cartWidth.value : p === 'mixer' ? mixerWidth.value
+    : p === 'remote' ? remoteWidth.value : 0;
 }
 function setPaneWidth(p: PaneId, w: number) {
   if (p === 'cart') cartWidth.value = w;
   else if (p === 'mixer') mixerWidth.value = w;
+  else if (p === 'remote') remoteWidth.value = w;
 }
 
 type RowItem =
@@ -272,7 +291,7 @@ const rowItems = computed<RowItem[]>(() => {
   const anyOpen = dockedPanes.value.length > 0;
   let openSeen = false;
   for (const p of PANE_ORDER) {
-    if (isDetached(p)) continue;
+    if (!inRow(p)) continue;
     const open = panes.value[p];
     if (!open || openSeen) items.push({ kind: 'edge', pane: p, key: `edge-${p}` });
     if (open) { items.push({ kind: 'pane', pane: p, key: `pane-${p}` }); openSeen = true; }
@@ -291,7 +310,7 @@ const rowItems = computed<RowItem[]>(() => {
 function chromeWidth(open: PaneSet): number {
   let w = 0, openSeen = false;
   for (const p of PANE_ORDER) {
-    if (isDetached(p)) continue;
+    if (!inRow(p)) continue;
     if (!open[p]) w += BAR_PX;
     else { if (openSeen) w += HANDLE_PX; openSeen = true; }
   }
@@ -299,7 +318,7 @@ function chromeWidth(open: PaneSet): number {
 }
 
 /** The open docked panes for a given set, in row order. */
-const dockedIn = (open: PaneSet) => PANE_ORDER.filter(p => open[p] && !isDetached(p));
+const dockedIn = (open: PaneSet) => PANE_ORDER.filter(p => open[p] && inRow(p));
 
 /**
  * The most `p` may have, as a fixed pane, while the stretching pane keeps its
@@ -323,7 +342,7 @@ function maxWidthFor(p: PaneId, containerWidth: number): number {
 function rightEdgeFor(p: PaneId, rowRight: number): number {
   let after = 0;
   for (const q of PANE_ORDER.slice(PANE_ORDER.indexOf(p) + 1)) {
-    if (isDetached(q)) continue;
+    if (!inRow(q)) continue;
     after += panes.value[q] ? HANDLE_PX + paneWidth(q) : BAR_PX;
   }
   return rowRight - after;
@@ -467,13 +486,13 @@ const startEdgeDrag = (e: PointerEvent, p: PaneId) => {
   // stretching pane is pulled open (see above).
   let target: PaneId = p;
   const hasOpenLeftOf = (q: PaneId) =>
-    PANE_ORDER.slice(0, PANE_ORDER.indexOf(q)).some(r => panes.value[r] && !isDetached(r));
+    PANE_ORDER.slice(0, PANE_ORDER.indexOf(q)).some(r => panes.value[r] && inRow(r));
   // A collapsed bar with nothing open on its left opens rightwards.
   let opensRightward = !panes.value[p] && !hasOpenLeftOf(p);
   // Widths as the drag found them. A pane collapsed by this drag keeps the
   // width it had, not the sliver it was dragged down to, so it reopens sanely.
   const startWidths: Record<PaneId, number> = {
-    playlist: 0, cart: cartWidth.value, mixer: mixerWidth.value,
+    playlist: 0, cart: cartWidth.value, mixer: mixerWidth.value, remote: remoteWidth.value,
   };
 
   const collapse = (q: PaneId) => {
@@ -972,7 +991,7 @@ const { mount: mountMidi, unmount: unmountMidi } = useMidiController();
 // debounced inside the composable, which is what stops a pointermove stream
 // becoming a localStorage write per frame.
 watch(
-  [cartWidth, mixerWidth, propertiesHeight, panes, restoreSet],
+  [cartWidth, mixerWidth, remoteWidth, propertiesHeight, panes, restoreSet],
   () => persistLayout(),
 );
 
@@ -1022,6 +1041,15 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+}
+
+// Phone: one pane, no splitters or collapsed-pane bars (the tab bar below
+// does their job), and the transport moved down to sit above the tab bar,
+// where a thumb reaches it.
+.main-workspace--compact {
+  .workspace-content > .resize-handle { display: none; }
+  > .playback-controls { order: 1; }
+  > .ws-bar--deck { order: 2; }
 }
 
 .workspace-content {

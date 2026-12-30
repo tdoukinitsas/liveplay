@@ -20,7 +20,25 @@ export default defineNuxtConfig({
       title: 'LivePlay',
       meta: [
         { charset: 'utf-8' },
-        { name: 'viewport', content: 'width=device-width, initial-scale=1' }
+        // viewport-fit=cover: draw under a phone's notch and home indicator,
+        // and let env(safe-area-inset-*) keep the controls clear of them.
+        // interactive-widget: the on-screen keyboard shrinks the layout
+        // rather than covering the field being typed into.
+        { name: 'viewport', content: 'width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content' },
+        // Phone remote, added to a home screen: the browser chrome takes the
+        // app's colours, and it opens full screen.
+        { name: 'theme-color', content: '#161616', media: '(prefers-color-scheme: dark)' },
+        { name: 'theme-color', content: '#ebebeb', media: '(prefers-color-scheme: light)' },
+        { name: 'mobile-web-app-capable', content: 'yes' },
+        { name: 'apple-mobile-web-app-capable', content: 'yes' },
+        { name: 'apple-mobile-web-app-title', content: 'LivePlay' },
+        { name: 'apple-mobile-web-app-status-bar-style', content: 'black-translucent' }
+      ],
+      // Relative, like everything else here (baseURL './'): the same build is
+      // served at a server's root and under a reverse proxy's path.
+      link: [
+        { rel: 'manifest', href: './manifest.webmanifest' },
+        { rel: 'apple-touch-icon', href: './pwa/apple-touch-icon.png' }
       ]
     },
     // Use relative paths for Electron

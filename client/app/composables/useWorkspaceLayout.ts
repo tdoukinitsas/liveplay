@@ -1,8 +1,8 @@
 // =====================================================================
 // useWorkspaceLayout.ts
 // ---------------------------------------------------------------------
-// The workspace's three panes — Playlist, Cart Player, Mixer — and the ONE
-// set of rules every one of them follows:
+// The workspace's panes — Playlist, Cart Player, Mixer and Remote — and the
+// ONE set of rules every one of them follows:
 //
 //   * OPEN or COLLAPSED. The header's workspace bar toggles each one. A
 //     collapsed pane never leaves the row: it shrinks to a narrow labelled
@@ -37,20 +37,26 @@
 // A flag restored without its window would hide the docked pane with nothing
 // in its place.
 //
+// REMOTE exists only while the show has a connection switched on for Remote
+// control (Settings › Connections). Without one it is not in the row and has
+// no toggle in the bar; its on/off state is still remembered, so switching a
+// connection on brings it back as it was.
+//
 // NOTHING HERE IS CLAMPED. Widths are the raw numbers last dragged to, and a
 // layout saved on a 4K screen will over-request on a laptop. MainWorkspace
 // owns the clamping, because only it knows the row's width.
 // =====================================================================
 
-export type PaneId = 'playlist' | 'cart' | 'mixer';
+export type PaneId = 'playlist' | 'cart' | 'mixer' | 'remote';
 export type PaneSet = Record<PaneId, boolean>;
 
 /** Left to right, always. The first docked pane is the one that stretches. */
-export const PANE_ORDER: readonly PaneId[] = ['playlist', 'cart', 'mixer'];
+export const PANE_ORDER: readonly PaneId[] = ['playlist', 'cart', 'mixer', 'remote'];
 
 /** The splitters' defaults. One owner per constant — MainWorkspace reads these. */
 export const CART_DEFAULT_PX       = 500;
 export const MIXER_DEFAULT_PX      = 420;
+export const REMOTE_DEFAULT_PX     = 380;
 export const PROPERTIES_DEFAULT_PX = 300;
 
 const STORAGE_KEY = 'liveplay-workspace-layout';
@@ -60,13 +66,14 @@ const STORAGE_KEY = 'liveplay-workspace-layout';
 // short enough that quitting straight after one keeps it.
 const WRITE_DEBOUNCE_MS = 400;
 
-const DEFAULT_PANES: PaneSet = { playlist: true, cart: true, mixer: false };
+const DEFAULT_PANES: PaneSet = { playlist: true, cart: true, mixer: false, remote: false };
 
 interface StoredLayout {
   panes?: Partial<PaneSet>;
   restore?: Partial<PaneSet> | null;
   cartWidth?: number;
   mixerWidth?: number;
+  remoteWidth?: number;
   propertiesHeight?: number;
   // Pre-2.5.0-release shapes, read once so an upgrade keeps what was showing.
   cartClosed?: boolean;
@@ -99,13 +106,17 @@ export const useWorkspaceLayout = () => {
   const restoreSet       = useState<PaneSet | null>('liveplay:paneRestore', () => null);
   const cartWidth        = useState<number>('liveplay:cartWidth', () => CART_DEFAULT_PX);
   const mixerWidth       = useState<number>('liveplay:mixerWidth', () => MIXER_DEFAULT_PX);
+  const remoteWidth      = useState<number>('liveplay:remoteWidth', () => REMOTE_DEFAULT_PX);
   const propertiesHeight = useState<number>('liveplay:propertiesHeight', () => PROPERTIES_DEFAULT_PX);
   // Set by the main window when Electron reports the window opened/closed.
   const cartDetached     = useState<boolean>('liveplay:cartDetached', () => false);
   const mixerDetached    = useState<boolean>('liveplay:mixerDetached', () => false);
   // Read here, at setup, rather than inside openWindow: the handlers below run
   // from click events, where Nuxt's composables cannot be called.
-  const currentProject   = useState<{ folderPath?: string } | null>('currentProject', () => null);
+  const currentProject   = useState<{
+    folderPath?: string;
+    eventConnections?: { remote?: boolean; enabled?: boolean }[];
+  } | null>('currentProject', () => null);
 
   if (import.meta.client && !_hydrated) {
     _hydrated = true;
@@ -116,6 +127,7 @@ export const useWorkspaceLayout = () => {
         if (s && typeof s === 'object') {
           if (isSanePx(s.cartWidth))        cartWidth.value        = s.cartWidth;
           if (isSanePx(s.mixerWidth))       mixerWidth.value       = s.mixerWidth;
+          if (isSanePx(s.remoteWidth))      remoteWidth.value      = s.remoteWidth;
           if (isSanePx(s.propertiesHeight)) propertiesHeight.value = s.propertiesHeight;
           const stored = readPaneSet(s.panes);
           if (stored) {
@@ -128,6 +140,7 @@ export const useWorkspaceLayout = () => {
               playlist: true,
               cart:  s.cartClosed !== true,
               mixer: s.mixerOpen === true && s.mixerCollapsed !== true,
+              remote: false,
             };
           }
         }
@@ -140,9 +153,20 @@ export const useWorkspaceLayout = () => {
   const isDetached = (p: PaneId) =>
     p === 'cart' ? cartDetached.value : p === 'mixer' ? mixerDetached.value : false;
 
+  /** Remote: some enabled connection is switched on for it. Read here, not
+   *  through useRemote, so the layout needs nothing else to be wired. */
+  const remoteAvailable = computed(() =>
+    (currentProject.value?.eventConnections ?? []).some(c => c?.remote === true && c?.enabled !== false));
+
+  /** The pane exists in this show (only Remote ever doesn't). */
+  const isAvailable = (p: PaneId) => p !== 'remote' || remoteAvailable.value;
+
+  /** In this window's row, open or as a collapsed bar: available, and not away in a window. */
+  const inRow = (p: PaneId) => isAvailable(p) && !isDetached(p);
+
   /** Shown in this window's workspace row (on, and not in a window of its own). */
   const dockedPanes = computed<PaneId[]>(() =>
-    PANE_ORDER.filter(p => panes.value[p] && !isDetached(p)));
+    PANE_ORDER.filter(p => panes.value[p] && inRow(p)));
 
   /** The pane that stretches to fill the row: the leftmost docked one. */
   const flexPane = computed<PaneId | null>(() => dockedPanes.value[0] ?? null);
@@ -153,7 +177,7 @@ export const useWorkspaceLayout = () => {
 
   /** Whether Expand means anything: some other pane is docked beside it. */
   const canExpand = (p: PaneId) =>
-    panes.value[p] && !isDetached(p) && dockedPanes.value.length > 1;
+    panes.value[p] && inRow(p) && dockedPanes.value.length > 1;
 
   // Electron only: a browser has no second window to put a pane in.
   const canDetach = (p: PaneId) => {
@@ -190,6 +214,7 @@ export const useWorkspaceLayout = () => {
    * would be undoing something the operator just did.
    */
   function showPane(p: PaneId) {
+    if (!isAvailable(p)) return;
     if (panes.value[p] && isDetached(p)) { openWindow(p); return; }
     restoreSet.value = null;
     panes.value = { ...panes.value, [p]: true };
@@ -236,7 +261,7 @@ export const useWorkspaceLayout = () => {
     const next: PaneSet = { ...panes.value, [p]: true };
     // Detached panes keep their windows — expanding one pane is a statement
     // about this window, not an order to close the others.
-    for (const q of PANE_ORDER) if (q !== p && !isDetached(q)) next[q] = false;
+    for (const q of PANE_ORDER) if (q !== p && inRow(q)) next[q] = false;
     restoreSet.value = { ...panes.value, [p]: true };
     panes.value = next;
   }
@@ -274,6 +299,7 @@ export const useWorkspaceLayout = () => {
         restore:          restoreSet.value,
         cartWidth:        cartWidth.value,
         mixerWidth:       mixerWidth.value,
+        remoteWidth:      remoteWidth.value,
         propertiesHeight: propertiesHeight.value,
       };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(out));
@@ -296,8 +322,9 @@ export const useWorkspaceLayout = () => {
 
   return {
     panes, restoreSet, dockedPanes, flexPane,
-    cartWidth, mixerWidth, propertiesHeight,
+    cartWidth, mixerWidth, remoteWidth, propertiesHeight,
     cartDetached, mixerDetached,
+    remoteAvailable, isAvailable, inRow,
     isDetached, isExpanded, canExpand, canDetach,
     showPane, hidePane, setPaneOpen, togglePane, expandPane, restorePanes, detachPane, attachPane,
     persistLayout, flushLayout,

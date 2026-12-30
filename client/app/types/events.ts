@@ -31,6 +31,12 @@ export interface EventConnection {
   /** Named action + options that any event on this connection can reuse. */
   presets?: EventPreset[];
   /**
+   * Usable from the Remote pane: its buttons may send through it and, when
+   * the plugin has live levels, its faders may move the device. Absent = off.
+   * The pane appears once any enabled connection has it on.
+   */
+  remote?: boolean;
+  /**
    * From the server, never saved: the connection needs its credentials
    * entered again. "missing" = sealed on another machine (or never given),
    * "rejected" = the device refused them (HTTP 401/403).
@@ -145,6 +151,30 @@ export interface PluginSchema {
   actions: ActionSchema[];
   /** The plugin can find devices on the network (POST /api/events/discover). */
   discoverable?: boolean;
+  /** Live levels a Remote fader can hold (faders, sends); absent = none. */
+  levels?: LevelSchema[];
+}
+
+/**
+ * One kind of live level a plugin can set and, with `feedback`, read back:
+ * an X Air channel fader, a send, a free OSC address.
+ */
+export interface LevelSchema {
+  id: string;
+  label: string;
+  /** One-line template, as an action's ("{strip}"). */
+  summary?: string;
+  /** dB at the bottom and the top of the fader. */
+  min: number;
+  max: number;
+  /** The connection field that caps it lower, when filled in (a desk's max level). */
+  maxFrom?: string;
+  unit?: string;
+  /** true: it has a mute; a string: only while that field is filled in. */
+  mute?: boolean | string;
+  /** The device can be asked for the value, so moves made there show. */
+  feedback?: boolean;
+  fields: FieldSchema[];
 }
 
 /** Where a live option list comes from: a saved connection, or a draft one. */

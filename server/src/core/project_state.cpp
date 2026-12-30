@@ -8,6 +8,7 @@
 #include "liveplay/util/unicode_path.hpp"
 
 #include "liveplay/core/show_tabs.hpp"
+#include "liveplay/core/remote_controls.hpp"
 #include "liveplay/core/secret_headers.hpp"
 #include "liveplay/core/secrets.hpp"
 
@@ -711,6 +712,10 @@ json clean_event_connections(const json& connections, const json& previous = jso
                         (enabled->is_boolean() && enabled->get<bool>())},
             {"config", c.contains("config") && c["config"].is_object() ? c["config"] : json::object()},
         };
+        // Serves the Remote pane: its controls may use this connection. Absent
+        // rather than false, so a show that doesn't use the pane keeps its shape.
+        if (const auto r = c.find("remote"); r != c.end() && r->is_boolean() && r->get<bool>())
+            entry["remote"] = true;
         // Reusable action + options (#84). Absent rather than empty when there
         // are none, so a show that doesn't use them keeps its shape.
         if (c.contains("presets") && c["presets"].is_array()) {
@@ -1138,6 +1143,7 @@ RepairInfo detect_and_repair(json& doc) {
     // What the upgrade couldn't carry over exactly is reported.
     if (doc.contains("eventConnections"))
         doc["eventConnections"] = clean_event_connections(doc["eventConnections"]);
+    if (doc.contains("remote")) doc["remote"] = remote::clean(doc["remote"]);
     for (auto& note : upgrade_document(doc)) {
         info.repaired = true;
         info.issues.push_back(std::move(note));
@@ -1667,6 +1673,34 @@ ProjectState::ProjectState(audio::AudioEngine& engine, OutputMap& outputs)
     events_ = std::make_unique<events::Dispatcher>();
     for (const auto make : events::builtin_plugins())
         events_->add_plugin(make(*event_host_));
+    // The Remote pane's level kinds, once (see level_kinds_).
+    for (const auto& schema : events_->plugins_json()) {
+        if (!schema.is_object() || !schema.contains("levels") || !schema["levels"].is_array()) continue;
+        auto& kinds = level_kinds_[schema.value("id", std::string{})];
+        for (const auto& l : schema["levels"])
+            if (l.is_object() && l.contains("id") && l["id"].is_string())
+                kinds[l["id"].get<std::string>()] = {l.value("feedback", false),
+                                                     l.value("maxFrom", std::string{})};
+    }
+    remote_levels_ = std::make_unique<RemoteLevels>(
+        [this](const std::string& id, std::string& why) -> std::optional<RemoteLevels::Ref> {
+            std::lock_guard lock{mutex_};
+            const json layout = remote::clean(document_.value("remote", json::object()));
+            const json* control = remote::find_control(layout, id);
+            if (!control) { why = "no such control"; return std::nullopt; }
+            return remote_level_ref_locked(*control, why);
+        },
+        [this] {
+            std::vector<RemoteLevels::Ref> out;
+            std::lock_guard lock{mutex_};
+            const json layout = remote::clean(document_.value("remote", json::object()));
+            for (const auto& c : layout["controls"]) {
+                if (c.value("kind", std::string{}) != "level") continue;
+                std::string why;
+                if (auto ref = remote_level_ref_locked(c, why)) out.push_back(std::move(*ref));
+            }
+            return out;
+        });
     events_->set_result_callback([this](const events::Job& job, const events::Result& r) {
         std::function<void(const json&)> cb, conns_cb;
         json conns;
@@ -1710,6 +1744,8 @@ ProjectState::ProjectState(audio::AudioEngine& engine, OutputMap& outputs)
 
 void ProjectState::stop_background_work() {
     stop_sequencer();
+    // Its threads call the plugins, so it goes before they are stopped.
+    if (remote_levels_) remote_levels_->stop();
     // After the sequencer (its only scheduler), before anything an event's
     // plugin could call into (the LivePlay plugin plays and stops cues).
     if (events_) events_->stop();
@@ -2373,6 +2409,7 @@ void ProjectState::reset() {
         events_->cancel_all();
         events_->reset_plugins();
     }
+    if (remote_levels_) remote_levels_->forget();
 
     std::unique_lock lock{mutex_};
     next_item_override_.clear(); next_item_override_manual_ = false;
@@ -3238,6 +3275,8 @@ json ProjectState::header_document() const {
         {"cartPages",    document_.value("cartPages",    json::array())},
         {"cartPinnedKeys", document_.value("cartPinnedKeys", json::object())},
         {"tabLimits",    tabs::limits()},
+        {"remote",       remote::clean(document_.value("remote", json::object()))},
+        {"remoteLimits", remote::limits()},
         {"itemCount",    item_count},
         // The bus-schema version the loaded document is at. The client mirrors
         // it and hands it back on every whole-document save, which is how
@@ -3432,10 +3471,14 @@ bool ProjectState::replace_full_document(const json& doc_in, bool keep_live_part
         remember_event_secrets(document_, recent_event_secrets_);
         if (same_show) {
             for (const char* key : {"eventConnections", "playlistTabs", "cartPages",
-                                    "cartPinnedKeys", "cartSlotKeys"}) {
+                                    "cartPinnedKeys", "cartSlotKeys", "remote"}) {
                 if (!document_.contains(key)) continue;
+                // The Remote layout says what the show sends where, as the
+                // connections and the cues' events do: a token keeps it (R2-09).
+                const bool guarded = std::string_view{key} == "eventConnections" ||
+                                     std::string_view{key} == "remote";
                 const bool keep = keep_live_parts || !doc.contains(key) ||
-                                  (!may_edit_connections && std::string_view{key} == "eventConnections");
+                                  (!may_edit_connections && guarded);
                 if (keep) carried.emplace_back(key, document_[key]);
             }
         }
@@ -3444,13 +3487,17 @@ bool ProjectState::replace_full_document(const json& doc_in, bool keep_live_part
         // A principal that may not change connections (an API token, F-30)
         // doesn't bring any into another show either, and doesn't change what
         // the show's cues send (R2-09).
-        if (!may_edit_connections && !same_show) document_.erase("eventConnections");
+        if (!may_edit_connections && !same_show) {
+            document_.erase("eventConnections");
+            document_.erase("remote");
+        }
         if (!may_edit_connections) keep_stored_events(document_, previous_doc);
         if (!carried_buses.is_null()) document_["buses"] = std::move(carried_buses);
         for (auto& [key, value] : carried) document_[key] = std::move(value);
         if (document_.contains("eventConnections"))
             document_["eventConnections"] = clean_event_connections(document_["eventConnections"],
                                                                     previous_connections);
+        if (document_.contains("remote")) document_["remote"] = remote::clean(document_["remote"]);
         // What a client sends back is what it was shown: masked secrets on its
         // HTTP events mean "as stored" (F-01), and only while their connection
         // still goes where it went. Sealed values sent by a client were turned
@@ -3469,6 +3516,7 @@ bool ProjectState::replace_full_document(const json& doc_in, bool keep_live_part
         if (!same_show) {
             event_bus_overrides_.clear();
             event_settings_overrides_.clear();
+            if (remote_levels_) remote_levels_->forget();
         }
         upgrade_notes = upgrade_document(document_);
         if (!same_show) connection_auth_.clear();
@@ -9098,6 +9146,7 @@ bool ProjectState::load_from_json(const json& doc_in, bool from_disk) {
             events_->cancel_all();
             events_->reset_plugins();
         }
+        if (remote_levels_) remote_levels_->forget();
 
         {
             std::lock_guard lock{mutex_};
@@ -10550,6 +10599,144 @@ json ProjectState::event_discover(const std::string& plugin, std::chrono::millis
         Logger::warn("events: '{}' discovery failed: {}", plugin, e.what());
     }
     return out;
+}
+
+// ---- The Remote pane -----------------------------------------------------------
+namespace {
+// The connection `id` in `doc`, or nullptr.
+const json* find_connection(const json& doc, const std::string& id) {
+    const auto conns = doc.find("eventConnections");
+    if (conns == doc.end() || !conns->is_array()) return nullptr;
+    for (const auto& c : *conns)
+        if (c.is_object() && c.value("id", std::string{}) == id) return &c;
+    return nullptr;
+}
+
+// Why a control can't use this connection, or "" when it can.
+std::string remote_refusal(const json* conn) {
+    if (!conn) return "connection not found";
+    const std::string name = conn->value("name", std::string{});
+    if (!conn->value("enabled", true)) return "connection '" + name + "' is disabled";
+    if (!conn->value("remote", false)) return "connection '" + name + "' isn't enabled for Remote control";
+    return {};
+}
+} // namespace
+
+json ProjectState::remote_layout() const {
+    std::lock_guard lock{mutex_};
+    return remote::clean(document_.value("remote", json::object()));
+}
+
+json ProjectState::set_remote_layout(const json& layout) {
+    std::lock_guard lock{mutex_};
+    document_["remote"] = remote::clean(layout);
+    return document_["remote"];
+}
+
+std::optional<RemoteLevels::Ref> ProjectState::remote_level_ref_locked(const json& control,
+                                                                       std::string& why) const {
+    const std::string connection_id = control.value("connectionId", std::string{});
+    const json* conn = find_connection(document_, connection_id);
+    if (why = remote_refusal(conn); !why.empty()) return std::nullopt;
+    const std::string plugin = conn->value("plugin", std::string{});
+    const std::string kind = control.value("level", std::string{});
+    const auto kinds = level_kinds_.find(plugin);
+    if (kinds == level_kinds_.end() || !kinds->second.count(kind)) {
+        why = kind.empty() ? "no level chosen" : "'" + plugin + "' has no level '" + kind + "'";
+        return std::nullopt;
+    }
+    RemoteLevels::Ref ref;
+    ref.control_id    = control.value("id", std::string{});
+    ref.connection_id = connection_id;
+    ref.plugin        = events_->find(plugin);
+    if (!ref.plugin) { why = "unknown plugin '" + plugin + "'"; return std::nullopt; }
+    if (conn->contains("config") && (*conn)["config"].is_object()) ref.connection = (*conn)["config"];
+    ref.target.kind    = kind;
+    ref.target.options = control.contains("options") && control["options"].is_object()
+                             ? control["options"] : json::object();
+    const auto& schema = kinds->second.at(kind);
+    ref.feedback       = schema.feedback;
+    if (const auto cap = ref.connection.find(schema.max_from);
+        cap != ref.connection.end() && cap->is_number())
+        ref.max_db = cap->get<double>();
+    return ref;
+}
+
+events::Result ProjectState::fire_remote(const std::string& control_id) {
+    std::vector<events::Job> jobs;
+    std::string first_error;
+    {
+        std::lock_guard lock{mutex_};
+        const json layout = remote::clean(document_.value("remote", json::object()));
+        const json* control = remote::find_control(layout, control_id);
+        if (!control) return events::Result::fail("no such control");
+        if (control->value("kind", std::string{}) != "action")
+            return events::Result::fail("this control isn't a button");
+        const auto& steps = (*control)["steps"];
+        if (steps.empty()) return events::Result::fail("this button has nothing to do yet");
+        const std::string label = control->value("label", std::string{});
+        int n = 0;
+        for (const auto& step : steps) {
+            const std::string step_id = control_id + "#" + std::to_string(++n);
+            const std::string connection_id = step.value("connectionId", std::string{});
+            const json* conn = find_connection(document_, connection_id);
+            std::string why = remote_refusal(conn);
+            std::optional<events::Job> job;
+            if (why.empty()) {
+                // The step as an event of its connection's plugin, so presets,
+                // placeholders and the connection checks are the events' own.
+                json ev{{"id", step_id}, {"trigger", "start"}, {"enabled", true},
+                        {"plugin", conn->value("plugin", std::string{})},
+                        {"action", step.value("action", std::string{})},
+                        {"connectionId", connection_id},
+                        {"options", step.value("options", json::object())}};
+                if (step.contains("presetId")) ev["presetId"] = step["presetId"];
+                const auto parsed = events::ItemEvent::parse_list(json::array({ev}));
+                if (parsed.empty()) {
+                    why = "step " + std::to_string(n) + " has no action";
+                } else {
+                    // {item.name} is the button's label; {trigger} says "remote".
+                    events::FireContext ctx;
+                    ctx.item_name = label;
+                    ctx.event_id  = step_id;
+                    ctx.trigger   = "remote";
+                    job = make_event_job_locked(parsed[0], nullptr, std::move(ctx), why);
+                }
+            }
+            if (job) jobs.push_back(std::move(*job));
+            else if (first_error.empty()) first_error = why;
+        }
+    }
+    // Outside the lock: a step may wait on the network (bounded by its plugin).
+    for (const auto& job : jobs) {
+        const auto r = events_->run_now(job);
+        if (!r.ok && first_error.empty()) first_error = r.error;
+    }
+    if (!first_error.empty()) {
+        Logger::warn("Remote: '{}' fired with a failure: {}", control_id, first_error);
+        return events::Result::fail(first_error);
+    }
+    return {};
+}
+
+void ProjectState::set_remote_level(const std::string& control_id, std::optional<double> db,
+                                    std::optional<bool> muted,
+                                    const std::string& client, std::int64_t seq) {
+    if (remote_levels_) remote_levels_->set(control_id, db, muted, client, seq);
+}
+
+json ProjectState::watch_remote_levels(bool on) {
+    if (!remote_levels_) return nullptr;
+    remote_levels_->watch(on);
+    return on ? remote_levels_->snapshot() : json(nullptr);
+}
+
+json ProjectState::remote_levels_snapshot() const {
+    return remote_levels_ ? remote_levels_->snapshot() : json(nullptr);
+}
+
+void ProjectState::set_remote_levels_broadcaster(std::function<void(const json&)> cb) {
+    if (remote_levels_) remote_levels_->set_broadcaster(std::move(cb));
 }
 
 // ---- Verbs for the LivePlay event plugin -------------------------------------

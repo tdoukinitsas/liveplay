@@ -24,6 +24,7 @@
 #include "liveplay/audio/types.hpp"
 #include "liveplay/core/duck_ledger.hpp"
 #include "liveplay/core/output_map.hpp"
+#include "liveplay/core/remote_levels.hpp"
 #include "liveplay/events/events.hpp"
 
 #include <array>
@@ -1705,6 +1706,20 @@ private:
     // it outlives the dispatcher's threads.
     std::unique_ptr<events::Host>       event_host_;
     std::unique_ptr<events::Dispatcher> events_;
+    // Each plugin's live level kinds (schema "levels"): plugin → kind → what
+    // its schema says. Read once, after the plugins are registered: schemas are
+    // rebuilt per call and the Remote watcher asks several times a second.
+    struct LevelKind {
+        bool        feedback = false;
+        std::string max_from;   // the connection field that caps it, or ""
+    };
+    std::map<std::string, std::map<std::string, LevelKind>> level_kinds_;
+    // The Remote pane's faders. Declared after events_, so it is destroyed
+    // first: its threads call into the plugins. stop_background_work stops it
+    // before the dispatcher, for the same reason.
+    std::unique_ptr<RemoteLevels> remote_levels_;
+    // A level control resolved against the show, or nullopt and why. Under mutex_.
+    std::optional<RemoteLevels::Ref> remote_level_ref_locked(const json& control, std::string& why) const;
 
     // Resolve the uuid the given item should auto-advance to, for its
     // endBehavior (next / goto-item / goto-index only; empty for loop /
@@ -1767,6 +1782,28 @@ public:
                        const json& values);
     // Devices a plugin finds on the network: [{ label, name, config }].
     json event_discover(const std::string& plugin, std::chrono::milliseconds budget);
+
+    // ---- The Remote pane (liveplay/core/remote_controls.hpp) ----
+    // The show's Remote layout { columns, controls }, checked; an empty one
+    // when the show has none.
+    json remote_layout() const;
+    // Replace it; returns what's stored.
+    json set_remote_layout(const json& layout);
+    // Press an action control: its steps, in order, now. Every step runs even
+    // when one fails (a desk that is off mustn't stop the lights); the result
+    // names the first failure. Only through connections marked `remote`.
+    events::Result fire_remote(const std::string& control_id);
+    // Move a level control (Remote fader). Returns at once (RemoteLevels::set).
+    void set_remote_level(const std::string& control_id, std::optional<double> db,
+                          std::optional<bool> muted,
+                          const std::string& client = {}, std::int64_t seq = 0);
+    // A client opened (true) or closed (false) a Remote pane. Opening returns
+    // the full remote_levels frame for that client; closing returns null.
+    json watch_remote_levels(bool on);
+    // The full remote_levels frame, without changing who is watching.
+    json remote_levels_snapshot() const;
+    // Where remote_levels frames go (no lock held, from RemoteLevels' threads).
+    void set_remote_levels_broadcaster(std::function<void(const json&)> cb);
 
     // ---- Verbs for the LivePlay event plugin (events::Host) ----
     // Pause / resume a loaded item's cue. False when it has none.

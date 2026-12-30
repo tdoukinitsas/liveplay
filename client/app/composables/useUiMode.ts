@@ -12,6 +12,23 @@
 export type UiMode = 'edit' | 'playback';
 
 const STORAGE_KEY = 'liveplay-ui-mode';
+const FOLLOW_KEY  = 'liveplay-follow-show-mode';
+
+// Does this device take part in the rig's shared Show Mode? Yes by default on
+// the desktop, which is how it has always worked. No by default in a browser:
+// a phone is a remote for running the show, so it opens in Show Mode and stays
+// there, and flipping its own view must not flip the operator's desk. Either
+// default can be changed per device in Settings → Appearance.
+export function defaultFollowShowMode(inBrowser: boolean): boolean {
+  return !inBrowser;
+}
+
+/** Parse a stored follow flag; anything but '0'/'1' means "use the default". */
+export function readFollowShowMode(stored: string | null, inBrowser: boolean): boolean {
+  if (stored === '1') return true;
+  if (stored === '0') return false;
+  return defaultFollowShowMode(inBrowser);
+}
 
 // Guards the one-time localStorage read so multiple components calling
 // useUiMode() don't repeatedly touch storage or clobber each other.
@@ -24,15 +41,23 @@ export const ALWAYS_SHOW_MODE = typeof window !== 'undefined'
 
 export const useUiMode = () => {
   const uiMode = useState<UiMode>('useUiMode.uiMode', () => (ALWAYS_SHOW_MODE ? 'playback' : 'edit'));
+  const followShowMode = useState<boolean>('useUiMode.followShowMode', () => true);
 
   if (import.meta.client && !_hydrated && !ALWAYS_SHOW_MODE) {
     _hydrated = true;
+    const inBrowser = !(window as any).electronAPI;
+    let saved: string | null = null;
     try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved === 'edit' || saved === 'playback') uiMode.value = saved;
+      followShowMode.value = readFollowShowMode(localStorage.getItem(FOLLOW_KEY), inBrowser);
+      saved = localStorage.getItem(STORAGE_KEY);
     } catch {
-      // localStorage unavailable (e.g. private browsing) — fall back to 'edit'.
+      // localStorage unavailable (e.g. private browsing) — use the defaults.
+      followShowMode.value = defaultFollowShowMode(inBrowser);
     }
+    if (saved === 'edit' || saved === 'playback') uiMode.value = saved;
+    // A device on its own that has never chosen opens in Show Mode: big
+    // buttons, nothing to edit by accident.
+    else if (!followShowMode.value) uiMode.value = 'playback';
 
     // Keep separate windows (e.g. the detached cart player) in sync. Each
     // window is its own renderer with its own useState, so a mode change in
@@ -70,9 +95,17 @@ export const useUiMode = () => {
     }
   };
 
+  const setFollowShowMode = (follow: boolean) => {
+    followShowMode.value = follow;
+    if (import.meta.client) {
+      try { localStorage.setItem(FOLLOW_KEY, follow ? '1' : '0'); } catch {}
+    }
+  };
+
   const enterPlaybackMode = () => setUiMode('playback');
   const exitPlaybackMode = () => setUiMode('edit');
   const toggleUiMode = () => setUiMode(uiMode.value === 'playback' ? 'edit' : 'playback');
 
-  return { uiMode, setUiMode, enterPlaybackMode, exitPlaybackMode, toggleUiMode };
+  return { uiMode, setUiMode, enterPlaybackMode, exitPlaybackMode, toggleUiMode,
+           followShowMode, setFollowShowMode };
 };

@@ -7,6 +7,7 @@
   "type": "commonjs",
   "scripts": {
     "dev": "concurrently \"npm run dev:nuxt\" \"npm run dev:electron\"",
+    "dev:fresh": "concurrently \"npm run dev:nuxt\" \"npm run dev:electron -- --fresh-server\"",
     "dev:nuxt": "nuxt dev",
     "dev:electron": "wait-on http://localhost:3000 && electron .",
     "build": "cross-env NODE_ENV=production nuxt generate",
@@ -51,6 +52,7 @@
     "extract-zip": "^2.0.1",
     "fluent-ffmpeg": "^2.1.3",
     "material-symbols": "^0.39.1",
+    "uqr": "^0.1.3",
     "uuid": "^9.0.1",
     "youtube-search-api": "^2.0.1",
     "yt-dlp-wrap": "^2.3.12"
@@ -72,7 +74,8 @@
     ],
     "asarUnpack": [
       "node_modules/@ffmpeg-installer/**/*",
-      "node_modules/@ffprobe-installer/**/*"
+      "node_modules/@ffprobe-installer/**/*",
+      ".output/public/**/*"
     ],
     "fileAssociations": [
       {
@@ -130,7 +133,8 @@
       "icon": "assets/icons/native/liveplay.icns",
       "category": "public.app-category.music",
       "extendInfo": {
-        "NSMicrophoneUsageDescription": "macOS asks this when your sound output also has inputs. LivePlay only plays sound and never records, so you can choose either."
+        "NSMicrophoneUsageDescription": "macOS asks this when your sound output also has inputs. LivePlay only plays sound and never records, so you can choose either.",
+        "NSLocalNetworkUsageDescription": "macOS asks this when LivePlay connects to a mixing console or another device on your local network. LivePlay controls these devices from your show."
       },
       "extraResources": [
         {

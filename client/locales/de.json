@@ -10,6 +10,7 @@
   },
   "menu": {
     "file": "Datei",
+    "edit": "Bearbeiten",
     "newProject": "Neues Projekt",
     "openProject": "Projekt öffnen",
     "openRecent": "Zuletzt geöffnet",
@@ -64,7 +65,8 @@
     "localServerFailedWithError": "Der lokale Server konnte nicht gestartet werden: {error}",
     "openProjectFailed": "Das Projekt konnte nicht geöffnet werden",
     "createProjectFailed": "Das Projekt konnte nicht erstellt werden",
-    "openRecentFailed": "Dieses Projekt konnte nicht geöffnet werden.\n\n{path}\n\nDie Datei fehlt möglicherweise, ist gesperrt, wird noch synchronisiert oder ist für den Server nicht lesbar. Sie bleibt in der Liste der zuletzt geöffneten Projekte; mit der X-Schaltfläche können Sie sie entfernen."
+    "openRecentFailed": "Dieses Projekt konnte nicht geöffnet werden.\n\n{path}\n\nDie Datei fehlt möglicherweise, ist gesperrt, wird noch synchronisiert oder ist für den Server nicht lesbar. Sie bleibt in der Liste der zuletzt geöffneten Projekte; mit der X-Schaltfläche können Sie sie entfernen.",
+    "openServerUnreachable": "Dieses Projekt konnte nicht geöffnet werden.\n\n{path}\n\nDer Server unter {url} antwortet nicht. Prüfen Sie, ob er läuft und von diesem Computer aus erreichbar ist, und versuchen Sie es dann erneut."
   },
   "settings": {
     "title": "Einstellungen",
@@ -191,7 +193,8 @@
     "groupRouting": "Routing und Timecode",
     "groupConnection": "Verbindung",
     "sectionPlaybackIntro": "Wie Cues starten, stoppen und aneinander übergeben – und womit neue Cues beginnen.",
-    "disableAutoVolumeAndTrimHelp": "Neue Cues behalten Pegel und Länge der Datei. Pegel und Schnitt lassen sich für jeden Cue weiterhin im Tab „Wiedergabe“ anpassen."
+    "disableAutoVolumeAndTrimHelp": "Neue Cues behalten Pegel und Länge der Datei. Pegel und Schnitt lassen sich für jeden Cue weiterhin im Tab „Wiedergabe“ anpassen.",
+    "sectionRemote": "Handy-Fernbedienung"
   },
   "common": {
     "default": "Standard",
@@ -490,6 +493,103 @@
     "changeServer": "Server wechseln",
     "hint": "Kein Konto? Fragen Sie die Person, die diesen Server eingerichtet hat.",
     "setupHint": "Solange kein Konto existiert, kann jeder, der diesen Server erreicht, die Show fahren."
+  },
+  "remote": {
+    "title": "Remote",
+    "editLayout": "Layout bearbeiten",
+    "done": "Fertig",
+    "toolbar": "Remote-Bereich anordnen",
+    "addButton": "Taste",
+    "addFader": "Fader",
+    "addLabel": "Überschrift",
+    "columns": "Spalten",
+    "fewerColumns": "Weniger Spalten",
+    "moreColumns": "Mehr Spalten",
+    "button": "Taste",
+    "fader": "Fader",
+    "label": "Überschrift",
+    "newButton": "Neue Taste",
+    "newFader": "Neuer Fader",
+    "newLabel": "Bereich",
+    "noRoom": "Im Raster ist kein Platz mehr. Verkleinere ein Element oder entferne eines.",
+    "noConnections": "Noch ist keine Verbindung für die Fernsteuerung eingeschaltet.",
+    "noLevelConnections": "Keine Verbindung mit Live-Fadern (etwa ein X-Air-Mischpult) ist für die Fernsteuerung eingeschaltet.",
+    "openConnections": "Verbindungen öffnen",
+    "unavailableTitle": "Keine Verbindung ist für die Fernsteuerung eingerichtet",
+    "unavailableHint": "Bearbeite unter Einstellungen › Verbindungen eine Verbindung (zum Beispiel dein Mischpult) und schalte „Fernsteuerung (Remote)“ ein.",
+    "emptyTitle": "Noch leer",
+    "emptyHint": "Wähle „Layout bearbeiten“, um Tasten für Aktionen und Fader für Pegel am Pult hinzuzufügen.",
+    "emptyHintShow": "Verlasse den Show-Modus und wähle „Layout bearbeiten“, um Tasten und Fader hinzuzufügen.",
+    "arrangeLabel": "{name}: ziehen zum Verschieben, Ecke ziehen zum Vergrößern, drücken zum Bearbeiten",
+    "arrangeHint": "Ziehe ein Element, um es zu verschieben, oder seine Ecke, um die Größe zu ändern; was im Weg ist, rückt nach unten. Tippe eines an, um es zu bearbeiten. Mit der Tastatur: Pfeiltasten verschieben das gewählte Element, Umschalt+Pfeile ändern die Größe, Eingabe bearbeitet es.",
+    "offlineCount": "{count} antworten nicht",
+    "levelUnknown": "unbekannt",
+    "levelWaiting": "Gesperrt, bis das Gerät diesen Pegel meldet.",
+    "mute": "Stummschalten",
+    "unmute": "Stummschaltung aufheben",
+    "muteShort": "MUTE",
+    "blocked": {
+      "missing": "Die Verbindung existiert nicht mehr.",
+      "disabled": "Die Verbindung „{name}“ ist ausgeschaltet.",
+      "notRemote": "Die Verbindung „{name}“ ist nicht für die Fernsteuerung eingeschaltet.",
+      "offline": "„{name}“ antwortet nicht.",
+      "empty": "Diese Taste hat noch nichts zu tun.",
+      "noLevel": "Der Pegel dieses Faders ist auf seiner Verbindung nicht verfügbar."
+    },
+    "editor": {
+      "titleButton": "Taste",
+      "titleFader": "Fader",
+      "titleLabel": "Überschrift",
+      "close": "Schließen",
+      "label": "Beschriftung",
+      "color": "Farbe",
+      "colorDefault": "Designfarbe",
+      "colorCustom": "Farbe wählen",
+      "icon": "Symbol",
+      "iconNone": "Kein Symbol",
+      "width": "Breite (Spalten)",
+      "height": "Höhe (Zeilen)",
+      "narrower": "Schmaler",
+      "wider": "Breiter",
+      "shorter": "Niedriger",
+      "taller": "Höher",
+      "steps": "Beim Drücken",
+      "stepsHelp": "Führt diese Schritte der Reihe nach aus. Passwörter und andere Zugangsdaten bleiben an der Verbindung oder ihrer Vorlage.",
+      "addStep": "Schritt hinzufügen",
+      "connection": "Verbindung",
+      "connectionGone": "(nicht für die Fernsteuerung verfügbar)",
+      "test": "Diesen Schritt jetzt testen",
+      "testOk": "Gesendet.",
+      "up": "Nach oben",
+      "down": "Nach unten",
+      "removeStep": "Diesen Schritt entfernen",
+      "target": "Steuert",
+      "levelKind": "Pegel",
+      "noFeedback": "Diese Verbindung kann nicht zurückgelesen werden: Der Fader zeigt, was LivePlay zuletzt gesendet hat, nicht Änderungen am Gerät.",
+      "delete": "Löschen",
+      "deleteConfirm": "Dieses Element löschen?",
+      "duplicate": "Duplizieren",
+      "save": "Speichern"
+    },
+    "intro": "Steuere die Show von einem Handy oder Tablet im selben Netzwerk. Das Gerät öffnet die Adresse dieses Servers im Browser.",
+    "onlyHere": "Die Handy-Fernbedienung lässt sich nur am Rechner einrichten, auf dem der Server läuft, oder von einem Administrator.",
+    "enable": "Handys und Tablets dürfen diese Show steuern",
+    "enableHelp": "Standardmäßig aus. Solange es an ist, kann jedes Handy oder Tablet in diesem Netzwerk die Adresse öffnen und sich mit einem Konto anmelden, um die Show zu steuern.",
+    "noUi": "Dieser Server wurde ohne Weboberfläche (--web-root) gestartet, Handys bekommen also nichts angezeigt. Die Desktop-App übergibt sie automatisch.",
+    "loopbackOnly": "Der Server lauscht nur auf {bind}, kein anderes Gerät erreicht ihn. Ändere „bind“ im Bereich Server.",
+    "accountsOn": "Konten sind aktiv: Handys melden sich mit einem Konto an.",
+    "groupConnect": "Handy verbinden",
+    "qrLabel": "QR-Code für {url}",
+    "address": "Adresse",
+    "noAddress": "Für diesen Rechner wurde keine Netzwerkadresse gefunden.",
+    "addressHelp": "Scanne den Code oder tippe die Adresse auf dem Handy ein. Es muss im selben Netzwerk sein wie dieser Rechner.",
+    "groupAdvanced": "Hinter einem Reverse Proxy",
+    "allowedHosts": "Zusätzliche Hostnamen",
+    "allowedHostsHelp": "Einer pro Zeile. Solange die Handy-Fernbedienung an ist, antwortet der Server nur auf IP-Adressen, localhost und die Namen dieses Rechners ({names}). Trage den Namen ein, den ein Proxy verwendet.",
+    "save": "Speichern",
+    "accountsOff": "Konten sind aus, daher kommt kein Handy herein. Schalte die Konten wieder ein oder die Handy-Fernbedienung aus.",
+    "needsAccounts": "Handys melden sich mit einem Konto an. Richte zuerst ein Konto ein.",
+    "openAccounts": "Konten öffnen"
   },
   "connectionLost": {
     "title": "Verbindung verloren",
@@ -948,7 +1048,9 @@
     "exitHint": "Gedrückt halten, um den Show-Modus zu verlassen",
     "noItems": "Keine Elemente in diesem Projekt",
     "holdToStop": "Gedrückt halten zum Stoppen",
-    "holdToStopAll": "Gedrückt halten, um alles zu stoppen"
+    "holdToStopAll": "Gedrückt halten, um alles zu stoppen",
+    "follow": "Show Mode der Show folgen",
+    "followHelp": "An: Dieses Gerät wechselt zusammen mit allen anderen Plätzen in den Show Mode und zurück. Aus: Es behält seinen eigenen. Handys und Tablets starten mit „Aus“, im Show Mode."
   },
   "mixer": {
     "title": "Mixer",
@@ -1178,7 +1280,8 @@
       "grHint": "Wie stark der Limiter den Ausgang gerade absenkt",
       "ceiling": "Grenze",
       "settingsHint": "Den Limiter schalten Sie unter Einstellungen › Audio & Pegel ein oder aus. Die Grenze ergibt sich aus dem Ausgabeziel."
-    }
+    },
+    "phoneFineHint": "Tippen für feine Schritte"
   },
   "migration": {
     "title": "Dieses Projekt wurde mit einer früheren Version von LivePlay erstellt und aktualisiert.",
@@ -1339,7 +1442,11 @@
       "signInLater": "Nicht jetzt",
       "signInDiscard": "Änderungen verwerfen und anmelden",
       "nameHelp": "Unter diesem Namen erscheint die Verbindung, wenn Sie eine für ein Ereignis auswählen.",
-      "enabledHelp": "Ist sie aus, wird nichts an diese Verbindung gesendet und ihre Ereignisse werden nicht ausgelöst."
+      "enabledHelp": "Ist sie aus, wird nichts an diese Verbindung gesendet und ihre Ereignisse werden nicht ausgelöst.",
+      "remote": "Fernsteuerung (Remote)",
+      "remoteBadge": "Remote",
+      "remoteHelp": "Ihre Aktionen können auf den Tasten des Remote-Bereichs verwendet werden. Ist dies bei einer Verbindung eingeschaltet, erscheint der Remote-Bereich.",
+      "remoteHelpLevels": "Ihre Aktionen können auf den Tasten des Remote-Bereichs verwendet werden, ihre Kanäle und Busse auf Live-Fadern. Ist dies bei einer Verbindung eingeschaltet, erscheint der Remote-Bereich."
     },
     "zoom": "Zoom",
     "zoomIn": "Hineinzoomen",
@@ -1392,6 +1499,16 @@
         },
         "value": {
           "label": "Wert"
+        },
+        "scale": {
+          "label": "Sendet"
+        },
+        "muteAddress": {
+          "label": "Mute-Adresse",
+          "help": "Optional. Leer lassen für einen Fader ohne Mute-Taste."
+        },
+        "muteValue": {
+          "label": "Stumm ist"
         }
       },
       "options": {
@@ -1402,7 +1519,19 @@
           "T": "Wahr",
           "F": "Falsch",
           "N": "Nil"
+        },
+        "scale": {
+          "fader": "Faderposition 0–1 (X32, X Air)",
+          "db": "dB",
+          "gain": "Lineare Verstärkung (1 = 0 dB)"
+        },
+        "muteValue": {
+          "0": "0 (ein ON-Schalter wie beim X32)",
+          "1": "1 (ein Mute-Schalter)"
         }
+      },
+      "levels": {
+        "level": "Pegel"
       }
     },
     "midi": {
@@ -1719,7 +1848,6 @@
           "play-pause": "Wiedergabe pausieren"
         },
         "tap": {
-          "keep": "Nicht ändern",
           "0": "Analogeingang",
           "1": "Analogeingang + Mute",
           "2": "Eingang",
@@ -1730,7 +1858,8 @@
           "7": "Post-EQ + Mute",
           "8": "Pre-Fader",
           "9": "Pre-Fader + Mute",
-          "10": "Post-Fader"
+          "10": "Post-Fader",
+          "keep": "Nicht ändern"
         },
         "assign": {
           "0": "Main LR",
@@ -1745,7 +1874,18 @@
           "9": "USB 15/16",
           "10": "USB 17/18"
         }
+      },
+      "levels": {
+        "fader": "Fader",
+        "send": "Send-Pegel"
       }
     }
+  },
+  "remoteLock": {
+    "title": "Zuerst ein Konto einrichten",
+    "message": "Handys und Tablets melden sich an, um die Show zu steuern. Dieses LivePlay hat noch keine Konten, oder sie sind ausgeschaltet.",
+    "stepAccount": "Öffne auf dem Show-Rechner Einstellungen → Konten und lege ein Konto an oder schalte die Konten wieder ein.",
+    "stepReload": "Tippe dann auf „Erneut prüfen“ und melde dich damit an.",
+    "checkAgain": "Erneut prüfen"
   }
 }

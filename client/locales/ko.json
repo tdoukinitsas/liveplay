@@ -10,6 +10,7 @@
   },
   "menu": {
     "file": "파일",
+    "edit": "편집",
     "newProject": "새 프로젝트",
     "openProject": "프로젝트 열기",
     "openRecent": "최근 프로젝트 열기",
@@ -64,7 +65,8 @@
     "localServerFailedWithError": "로컬 서버를 시작할 수 없습니다: {error}",
     "openProjectFailed": "프로젝트를 열 수 없습니다",
     "createProjectFailed": "프로젝트를 만들 수 없습니다",
-    "openRecentFailed": "이 프로젝트를 열 수 없습니다.\n\n{path}\n\n파일이 없거나, 잠겨 있거나, 아직 동기화 중이거나, 서버가 읽을 수 없는 상태일 수 있습니다. 최근 목록에는 그대로 남아 있으며, X 버튼으로 제거할 수 있습니다."
+    "openRecentFailed": "이 프로젝트를 열 수 없습니다.\n\n{path}\n\n파일이 없거나, 잠겨 있거나, 아직 동기화 중이거나, 서버가 읽을 수 없는 상태일 수 있습니다. 최근 목록에는 그대로 남아 있으며, X 버튼으로 제거할 수 있습니다.",
+    "openServerUnreachable": "이 프로젝트를 열 수 없습니다.\n\n{path}\n\n{url}의 서버가 응답하지 않습니다. 서버가 실행 중이고 이 컴퓨터에서 연결할 수 있는지 확인한 후 다시 시도하세요."
   },
   "settings": {
     "title": "설정",
@@ -191,7 +193,8 @@
     "groupRouting": "라우팅 및 타임코드",
     "groupConnection": "연결",
     "sectionPlaybackIntro": "큐가 시작하고 멈추며 다음 큐로 넘어가는 방식과 새 큐의 기본 설정입니다.",
-    "disableAutoVolumeAndTrimHelp": "새 큐는 파일 본래의 레벨과 길이를 유지합니다. 레벨 조정이나 자르기는 각 큐의 재생 탭에서 언제든 할 수 있습니다."
+    "disableAutoVolumeAndTrimHelp": "새 큐는 파일 본래의 레벨과 길이를 유지합니다. 레벨 조정이나 자르기는 각 큐의 재생 탭에서 언제든 할 수 있습니다.",
+    "sectionRemote": "Phone Remote"
   },
   "common": {
     "default": "기본값",
@@ -948,7 +951,9 @@
     "exitHint": "길게 눌러 쇼 모드 종료",
     "noItems": "이 프로젝트에 항목이 없습니다",
     "holdToStop": "길게 눌러 정지",
-    "holdToStopAll": "길게 눌러 모두 정지"
+    "holdToStopAll": "길게 눌러 모두 정지",
+    "follow": "Follow the show's Show Mode",
+    "followHelp": "On: this device enters and leaves Show Mode together with every other desk. Off: it keeps its own. Phones and tablets start with this off, in Show Mode."
   },
   "mixer": {
     "title": "믹서",
@@ -1178,7 +1183,8 @@
       "grHint": "리미터가 지금 출력을 얼마나 줄이고 있는지",
       "ceiling": "실링",
       "settingsHint": "리미터는 설정 › 오디오 및 미터에서 켜고 끕니다. 실링은 출력 대상에 따라 정해집니다."
-    }
+    },
+    "phoneFineHint": "Tap for fine steps"
   },
   "migration": {
     "title": "이 프로젝트는 이전 버전의 LivePlay에서 만들어져 업데이트되었습니다.",
@@ -1339,7 +1345,11 @@
       "signInLater": "나중에",
       "signInDiscard": "변경 사항 버리고 로그인",
       "nameHelp": "이벤트에 쓸 연결을 고를 때 이 연결이 표시되는 이름입니다.",
-      "enabledHelp": "끄면 이 연결로 아무것도 보내지 않으며 해당 이벤트도 실행되지 않습니다."
+      "enabledHelp": "끄면 이 연결로 아무것도 보내지 않으며 해당 이벤트도 실행되지 않습니다.",
+      "remote": "Remote control",
+      "remoteBadge": "Remote",
+      "remoteHelp": "Its actions can be used on the buttons of the Remote pane. Switching this on for any connection shows the Remote pane.",
+      "remoteHelpLevels": "Its actions can be used on the buttons of the Remote pane, and its channels and buses on live faders there. Switching this on for any connection shows the Remote pane."
     },
     "zoom": "확대/축소",
     "zoomIn": "확대",
@@ -1392,6 +1402,16 @@
         },
         "value": {
           "label": "값"
+        },
+        "scale": {
+          "label": "Sends"
+        },
+        "muteAddress": {
+          "label": "Mute address",
+          "help": "Optional. Leave empty for a fader without a mute button."
+        },
+        "muteValue": {
+          "label": "Muted is"
         }
       },
       "options": {
@@ -1402,7 +1422,19 @@
           "T": "True(참)",
           "F": "False(거짓)",
           "N": "Nil"
+        },
+        "scale": {
+          "fader": "Fader position 0–1 (X32, X Air)",
+          "db": "dB",
+          "gain": "Linear gain (1 = 0 dB)"
+        },
+        "muteValue": {
+          "0": "0 (an ON switch, as on an X32)",
+          "1": "1 (a mute switch)"
         }
+      },
+      "levels": {
+        "level": "Level"
       }
     },
     "midi": {
@@ -1719,7 +1751,6 @@
           "play-pause": "재생 일시정지"
         },
         "tap": {
-          "keep": "변경 안 함",
           "0": "아날로그 입력",
           "1": "아날로그 입력 + 뮤트",
           "2": "입력",
@@ -1730,7 +1761,8 @@
           "7": "포스트 EQ + 뮤트",
           "8": "프리 페이더",
           "9": "프리 페이더 + 뮤트",
-          "10": "포스트 페이더"
+          "10": "포스트 페이더",
+          "keep": "변경 안 함"
         },
         "assign": {
           "0": "Main LR",
@@ -1745,7 +1777,115 @@
           "9": "USB 15/16",
           "10": "USB 17/18"
         }
+      },
+      "levels": {
+        "fader": "Fader",
+        "send": "Send level"
       }
     }
+  },
+  "remote": {
+    "title": "Remote",
+    "editLayout": "Edit layout",
+    "done": "Done",
+    "toolbar": "Arrange the Remote pane",
+    "addButton": "Button",
+    "addFader": "Fader",
+    "addLabel": "Label",
+    "columns": "Columns",
+    "fewerColumns": "Fewer columns",
+    "moreColumns": "More columns",
+    "button": "Button",
+    "fader": "Fader",
+    "label": "Label",
+    "newButton": "New button",
+    "newFader": "New fader",
+    "newLabel": "Section",
+    "noRoom": "There is no room left on the raster. Make a control smaller or remove one.",
+    "noConnections": "No connection is switched on for Remote control yet.",
+    "noLevelConnections": "No connection with live faders (such as an X Air mixer) is switched on for Remote control.",
+    "openConnections": "Open Connections",
+    "unavailableTitle": "No connection is set up for Remote control",
+    "unavailableHint": "In Settings › Connections, edit a connection (your mixer, for example) and switch on Remote control.",
+    "emptyTitle": "Nothing here yet",
+    "emptyHint": "Choose Edit layout to add buttons that run actions and faders that move levels on the desk.",
+    "emptyHintShow": "Leave Show Mode and choose Edit layout to add buttons and faders.",
+    "arrangeLabel": "{name}: drag to move, drag the corner to resize, press to edit",
+    "arrangeHint": "Drag a control to move it, or its corner to resize it; controls in the way move down. Tap one to edit it. With the keyboard: arrow keys move the selected control, Shift+arrows resize it, Enter edits it.",
+    "offlineCount": "{count} not answering",
+    "levelUnknown": "unknown",
+    "levelWaiting": "Locked until the device reports this level.",
+    "mute": "Mute",
+    "unmute": "Unmute",
+    "muteShort": "MUTE",
+    "blocked": {
+      "missing": "Its connection no longer exists.",
+      "disabled": "The connection \"{name}\" is switched off.",
+      "notRemote": "The connection \"{name}\" isn't switched on for Remote control.",
+      "offline": "\"{name}\" isn't answering.",
+      "empty": "This button has nothing to do yet.",
+      "noLevel": "This fader's level isn't available on its connection."
+    },
+    "editor": {
+      "titleButton": "Button",
+      "titleFader": "Fader",
+      "titleLabel": "Label",
+      "close": "Close",
+      "label": "Label",
+      "color": "Colour",
+      "colorDefault": "Theme colour",
+      "colorCustom": "Choose a colour",
+      "icon": "Icon",
+      "iconNone": "No icon",
+      "width": "Width (columns)",
+      "height": "Height (rows)",
+      "narrower": "Narrower",
+      "wider": "Wider",
+      "shorter": "Shorter",
+      "taller": "Taller",
+      "steps": "When pressed",
+      "stepsHelp": "Runs these in order. Passwords and other credentials stay on the connection or its preset.",
+      "addStep": "Add a step",
+      "connection": "Connection",
+      "connectionGone": "(not available for Remote control)",
+      "test": "Test this step now",
+      "testOk": "Sent.",
+      "up": "Move up",
+      "down": "Move down",
+      "removeStep": "Remove this step",
+      "target": "Controls",
+      "levelKind": "Level",
+      "noFeedback": "This connection can't be read back: the fader shows what LivePlay last sent, not moves made on the device.",
+      "delete": "Delete",
+      "deleteConfirm": "Delete this control?",
+      "duplicate": "Duplicate",
+      "save": "Save"
+    },
+    "onlyHere": "Phone remote can only be set up on the computer running the server, or by an administrator.",
+    "enable": "Allow phones and tablets to control this show",
+    "noUi": "This server was started without the web interface (--web-root), so phones get nothing to open. The desktop app passes it automatically.",
+    "loopbackOnly": "The server only listens on {bind}, so no other device can reach it. Change “bind” on the Server pane.",
+    "groupConnect": "Connect a Phone",
+    "qrLabel": "QR code for {url}",
+    "address": "Address",
+    "noAddress": "No network address found for this computer.",
+    "addressHelp": "Scan the code or type the address on the phone. It must be on the same network as this computer.",
+    "groupAdvanced": "Behind a Reverse Proxy",
+    "allowedHosts": "Extra host names",
+    "allowedHostsHelp": "One per line. While phone remote is on, the server only answers to IP addresses, localhost and this computer's names ({names}). Add the name a proxy uses.",
+    "save": "Save",
+    "intro": "Run the show from a phone or tablet on the same network. The phone opens this server's address in its browser.",
+    "enableHelp": "Off by default. While it is on, any phone or tablet on this network can open the address and sign in with an account to run the show.",
+    "accountsOn": "Accounts are on: phones sign in with an account.",
+    "accountsOff": "Accounts are off, so no phone gets in. Switch accounts on again, or switch phone remote off.",
+    "needsAccounts": "Phones sign in with an account. Set up an account first.",
+    "openAccounts": "Open Accounts"
+  },
+  "remoteLock": {
+    "title": "Set Up an Account First",
+    "message": "Phones and tablets sign in to run the show, and this LivePlay has no accounts yet, or they are switched off.",
+    "stepAccount": "On the show computer, open Settings → Accounts and create an account, or switch accounts on again.",
+    "stepReload": "Then tap Check again and sign in with it.",
+    "checkAgain": "Check again"
   }
 }
