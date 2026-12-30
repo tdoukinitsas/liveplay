@@ -4,6 +4,10 @@ name: Build and Release
 # main. Builds the C++ server and the Electron client together on each
 # platform — Windows x64, macOS Intel (x64), macOS Apple Silicon (arm64), and
 # Linux x64 — and publishes a single GitHub Release with all installers.
+#
+# Started by hand, it is a dry run: it builds and checks every installer and
+# publishes nothing. If a release fails partway, re-run the failed jobs of that
+# run instead of starting a new one.
 on:
   push:
     branches:
@@ -11,11 +15,6 @@ on:
     paths:
       - 'package.json'
   workflow_dispatch:
-    inputs:
-      dry_run:
-        description: 'Build and check every installer, but publish nothing'
-        type: boolean
-        default: false
 
 jobs:
   check-version:
@@ -399,7 +398,7 @@ jobs:
 
       # For a person to look at: nothing here can tell whether it looks right.
       - name: Picture of the DMG window
-        if: ${{ inputs.dry_run }}
+        if: github.event_name == 'workflow_dispatch'
         continue-on-error: true
         shell: bash
         run: |
@@ -412,7 +411,7 @@ jobs:
           ls /Volumes; hdiutil detach /Volumes/LivePlay* -force || true
 
       - name: Upload the picture
-        if: ${{ inputs.dry_run }}
+        if: github.event_name == 'workflow_dispatch'
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
@@ -494,8 +493,8 @@ jobs:
 
   release:
     needs: [check-version, build, verify-macos, verify-windows]
-    # inputs is empty on a push, so a version bump on main always publishes.
-    if: ${{ !inputs.dry_run }}
+    # Only a version change that reaches main publishes, never a manual run.
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: write
