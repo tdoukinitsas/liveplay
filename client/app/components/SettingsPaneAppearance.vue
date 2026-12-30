@@ -76,6 +76,17 @@
       <p class="settings-help">{{ t('tabs.followHelp') }} {{ t('tabs.followThisComputer') }}</p>
     </section>
 
+    <!-- Show Mode is the rig's, shared by every desk, unless this device opts
+         out. A phone opts out by default: it is a remote, it lives in Show
+         Mode, and its toggle must not flip the operator's screen. -->
+    <section class="settings-field">
+      <label class="settings-label settings-label--checkbox">
+        <input type="checkbox" :checked="followShowMode" @change="onFollowShowModeChange" />
+        {{ t('showMode.follow') }}
+      </label>
+      <p class="settings-help">{{ t('showMode.followHelp') }}</p>
+    </section>
+
     <!-- ================================================================
          The person's own (U4): these follow the operator to whatever desk
          they sign in at, through usePreferences.
@@ -236,6 +247,11 @@ function onScrollToPlayingChange(e: Event) {
 // useWorkspaceLayout, so picking "fill the workspace" here is exactly pressing
 // the mixer's Expand button.
 const { mixerView, canDetach, setMixerView } = useMixerView();
+
+const { followShowMode, setFollowShowMode } = useUiMode();
+function onFollowShowModeChange(e: Event) {
+  setFollowShowMode((e.target as HTMLInputElement).checked);
+}
 function onMixerViewChange(e: Event) {
   setMixerView((e.target as HTMLSelectElement).value as 'side' | 'full' | 'window');
 }

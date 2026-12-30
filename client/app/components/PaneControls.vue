@@ -79,6 +79,9 @@ const {
 </script>
 
 <style scoped lang="scss">
+/* Phone: the bottom tab bar is the only pane control (useCompactLayout). */
+html.is-compact .pane-controls { display: none; }
+
 .pane-controls {
   display: flex;
   align-items: center;

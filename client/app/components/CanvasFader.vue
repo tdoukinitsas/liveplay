@@ -8,9 +8,13 @@
     label colours leaked from the UA stylesheet. Canvas gives us pixel-exact
     control of the track, thumb, drag math, and theming.
 
-    Interaction:
+    Interaction (Pointer Events, so mouse, pen and touch alike):
       • Click + vertical drag       → set value (coarse)
+      • Touch drag                  → relative only: a tap never jumps the
+                                      level, so brushing a live fader on a
+                                      phone changes nothing
       • Shift + drag                → fine adjust (¼ sensitivity)
+      • Drag, then off to the side  → finer the further away (scrubbing)
       • Wheel                       → ±0.5 dB step
       • Double-click                → emit('reset')
   -->
@@ -18,16 +22,21 @@
     ref="hostRef"
     class="canvas-fader"
     :style="{ width: props.width + 'px' }"
-    @mousedown="onMouseDown"
+    @pointerdown="onPointerDown"
+    @pointermove="onPointerMove"
+    @pointerup="onPointerUp"
+    @pointercancel="onPointerUp"
     @dblclick="$emit('reset')"
     @wheel.prevent="onWheel"
   >
     <canvas ref="canvasRef" class="canvas-fader__canvas" />
+    <span v-if="scrub" class="canvas-fader__scrub" :class="{ 'canvas-fader__scrub--low': dbToNorm(db) > 0.5 }" aria-hidden="true">{{ scrub }}</span>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { scrubRate } from '~/utils/scrubRate';
 
 const props = withDefaults(defineProps<{
   db: number;
@@ -164,13 +173,18 @@ onUnmounted(() => {
 });
 
 // ---- Pointer interaction ---------------------------------------------------
-// Drag math is anchored: at mouse-down we record the current dB AND mouse
-// position. Subsequent moves translate the *delta* into a dB delta over the
-// available track height. This avoids the "jumps to cursor" feel of an
+// Drag math is relative: at mouse-down we record the current dB AND mouse
+// position. Each move adds its own *delta* as a dB delta over the available
+// track height. This avoids the "jumps to cursor" feel of an
 // absolute-position fader, and lets shift-drag scale sensitivity cleanly.
-let dragging   = false;
-let dragStartY = 0;
-let dragStartDb = 0;
+// The pointer that owns the drag; a second finger is ignored, not averaged.
+let activePointer: number | null = null;
+let dragStartX = 0;
+let lastY = 0;
+let dragDb = 0;        // unsnapped, so slow fine moves add up
+let dragFine = false;  // this drag went fine: 0.1 dB steps until it ends
+/** "½×" and finer while the pointer is off to the side, else ''. */
+const scrub = ref('');
 
 function trackHeightPx(): number {
   const host = hostRef.value;
@@ -178,42 +192,51 @@ function trackHeightPx(): number {
   return Math.max(1, host.clientHeight - 12); // matches padTop + padBottom
 }
 
-function onMouseDown(e: MouseEvent) {
-  if (e.button !== 0) return;
-  dragging = true;
-  dragStartY = e.clientY;
-  dragStartDb = props.db;
-  window.addEventListener('mousemove', onMouseMove);
-  window.addEventListener('mouseup', onMouseUp);
+function onPointerDown(e: PointerEvent) {
+  if (e.button !== 0 || activePointer !== null) return;
+  activePointer = e.pointerId;
+  // Capture keeps the moves coming when the pointer leaves the strip, which
+  // is what the window listeners used to do for the mouse.
+  (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+  dragStartX = e.clientX;
+  lastY = e.clientY;
+  dragDb = props.db;
+  dragFine = false;
   // For a single click without drag, snap to clicked position. We use a
-  // tiny threshold: only snap if the click is far from the thumb.
+  // tiny threshold: only snap if the click is far from the thumb. Not for a
+  // finger: on a phone that would turn a brush past the fader into a jump.
   const host = hostRef.value;
-  if (host) {
+  if (host && e.pointerType !== 'touch') {
     const rect = host.getBoundingClientRect();
     const yInside = e.clientY - rect.top;
     const norm = 1 - (yInside - 6) / trackHeightPx();
     const targetDb = normToDb(norm);
     if (Math.abs(targetDb - props.db) > 3) {
       // Re-anchor the drag to the snapped value so further drag is relative.
-      dragStartDb = targetDb;
+      dragDb = targetDb;
       emit('input', clampToStep(targetDb, /*fine*/ false));
     }
   }
 }
 
-function onMouseMove(e: MouseEvent) {
-  if (!dragging) return;
-  const dy = dragStartY - e.clientY; // dragging up = positive
-  const sens = e.shiftKey ? 0.25 : 1;
-  const dbPerPx = (range.value / trackHeightPx()) * sens;
-  const nextDb = clampToStep(dragStartDb + dy * dbPerPx, e.shiftKey);
-  emit('input', nextDb);
+function onPointerMove(e: PointerEvent) {
+  if (e.pointerId !== activePointer) return;
+  const dy = lastY - e.clientY; // dragging up = positive
+  lastY = e.clientY;
+  // Off to the side is finer (utils/scrubRate.ts), and so is Shift. Step by
+  // step, so a change of rate never moves the fader by itself.
+  const { rate, label } = scrubRate(e.clientX - dragStartX);
+  scrub.value = label;
+  if (label || e.shiftKey) dragFine = true;
+  dragDb += dy * (range.value / trackHeightPx()) * (e.shiftKey ? 0.25 : rate);
+  emit('input', clampToStep(dragDb, dragFine));
 }
 
-function onMouseUp() {
-  dragging = false;
-  window.removeEventListener('mousemove', onMouseMove);
-  window.removeEventListener('mouseup', onMouseUp);
+function onPointerUp(e: PointerEvent) {
+  if (e.pointerId !== activePointer) return;
+  activePointer = null;
+  scrub.value = '';
+  (e.currentTarget as HTMLElement).releasePointerCapture?.(e.pointerId);
 }
 
 function onWheel(e: WheelEvent) {
@@ -233,6 +256,7 @@ function clampToStep(db: number, fine: boolean): number {
 
 <style scoped>
 .canvas-fader {
+  position: relative;   /* for the scrub label */
   flex: 1;
   /* width comes from the `width` prop via an inline style */
   min-height: 40px;
@@ -245,4 +269,19 @@ function clampToStep(db: number, fine: boolean): number {
   width: 100%;
   height: 100%;
 }
+.canvas-fader__scrub {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 1px 2px;
+  border-radius: 3px;
+  background: var(--color-accent);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 12px;
+  pointer-events: none;
+}
+.canvas-fader__scrub--low { top: auto; bottom: 8px; }
 </style>
