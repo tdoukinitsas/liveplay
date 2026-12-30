@@ -16,6 +16,7 @@
     <!-- Accent-styled: adding a bus is the one thing here that changes the
          show, so it reads as an action rather than a window control. -->
     <Btn
+      v-if="editable"
       class="acts__add"
       icon="add"
       :text="t('mixer.addBus')"
@@ -27,6 +28,7 @@
          unmapped — this is the general output-map editor as well as the D3
          "Remap Hardware Outputs" surface. -->
     <Btn
+      v-if="editable"
       icon="settings_input_hdmi"
       :text="t('mixer.outputsButton')"
       :title="t('mixer.outputMapButton')"
@@ -56,8 +58,10 @@ withDefaults(
   defineProps<{
     /** How many buses are currently PFL'd. Zero hides the clear control. */
     pflCount?: number;
+    /** False on a phone in Show Mode: only the PFL clear is offered there. */
+    editable?: boolean;
   }>(),
-  { pflCount: 0 },
+  { pflCount: 0, editable: true },
 );
 
 defineEmits<{

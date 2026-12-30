@@ -32,7 +32,7 @@
             <span class="material-symbols-rounded">restart_alt</span>
             <span>{{ t('connectionLost.restart') }}</span>
           </button>
-          <button class="clm-btn" @click="onExit">
+          <button v-if="!inBrowser" class="clm-btn" @click="onExit">
             <span class="material-symbols-rounded">logout</span>
             <span>{{ t('connectionLost.exit') }}</span>
           </button>
@@ -40,7 +40,7 @@
         <p class="clm-hint">
           {{ t('connectionLost.reconnectHint') }}
           {{ t('connectionLost.restartHint') }}
-          {{ t('connectionLost.exitHint') }}
+          <template v-if="!inBrowser">{{ t('connectionLost.exitHint') }}</template>
         </p>
       </div>
     </div>
@@ -48,7 +48,11 @@
 </template>
 
 <script setup lang="ts">
+import { IN_BROWSER } from '~/composables/useLiveplayServer';
+
 const { t } = useLocalization();
+// A browser tab cannot quit the app; "restart" is a page reload there.
+const inBrowser = IN_BROWSER;
 const server = useLiveplayServer();
 const visible = computed(() => !!server.connectionLost);
 const attempts = computed(() => Number(server.failedReconnectAttempts) || 0);
@@ -62,6 +66,7 @@ function onReconnect() {
 }
 
 async function onRestart() {
+  if (inBrowser) { window.location.reload(); return; }
   try {
     await (window as any).electronAPI?.app?.relaunch?.();
   } catch (e) {
