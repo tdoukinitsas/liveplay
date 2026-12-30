@@ -1,6 +1,6 @@
 # LivePlay Roadmap
 
-The roadmap is kept in GitHub issues. Each version has a milestone, and each planned feature is an issue in it. This page only gives the theme of each version.
+The roadmap is kept on the [roadmap board](https://github.com/users/tdoukinitsas/projects/2). Each version has a milestone, and each planned feature is an issue in it. This page only gives the theme of each version.
 
 | Version | Theme |
 |---|---|
@@ -11,7 +11,7 @@ The roadmap is kept in GitHub issues. Each version has a milestone, and each pla
 | **2.10.0** | VST3 and Audio Unit effects |
 | **3.0.0** | Video playback |
 
-**[See what is in each version](https://github.com/tdoukinitsas/liveplay/milestones)**
+**[See the roadmap board](https://github.com/users/tdoukinitsas/projects/2)** or the [list of milestones](https://github.com/tdoukinitsas/liveplay/milestones).
 
 Versions after 2.7 are provisional. Features can move as work is scoped and people pick things up.
 

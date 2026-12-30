@@ -43,6 +43,6 @@ Every open issue is either a bug or work we have agreed to do. Ideas start in Di
 - [Wiki](https://github.com/tdoukinitsas/liveplay/wiki): how we plan, sort issues and make releases
 - [Development](docs/DEVELOPMENT.md): build, run and check LivePlay
 - [Contributor documentation](docs/README.md): architecture, event plugins and settings
-- [Roadmap](ROADMAP.md): what is planned for each version
+- [Roadmap board](https://github.com/users/tdoukinitsas/projects/2): what is planned for each version, and who is working on it
 
 LivePlay is licensed under [AGPL-3.0-only](LICENCE.txt), and contributions are accepted under the same licence.
