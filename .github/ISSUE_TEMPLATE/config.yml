@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Suggest a feature
+    url: https://github.com/tdoukinitsas/liveplay/discussions/new?category=ideas
+    about: Share ideas in Discussions. Accepted ideas become issues with a planned version.
+  - name: Ask a question
+    url: https://github.com/tdoukinitsas/liveplay/discussions/new?category=q-a
+    about: Get help with setting up or using LivePlay.

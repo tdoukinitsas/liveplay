@@ -1,0 +1,63 @@
+name: Report a bug
+description: Something in LivePlay is broken or behaves in a way you didn't expect.
+labels: ["bug", "needs triage"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Include what you expected instead. Screenshots and recordings help.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we make it happen?
+      placeholder: |
+        1. Open a show with…
+        2. Click…
+        3. …
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: LivePlay version
+      placeholder: "2.6.1"
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Windows
+        - macOS (Apple Silicon)
+        - macOS (Intel)
+        - Linux
+    validations:
+      required: true
+  - type: input
+    id: os-version
+    attributes:
+      label: Operating system version
+      description: On Linux, also say whether you use the AppImage, .deb or .rpm.
+      placeholder: "Windows 11, macOS 15.2, Ubuntu 24.04 (.deb)"
+  - type: input
+    id: device
+    attributes:
+      label: Audio interface or other hardware
+      description: For sound, MIDI or mixing desk problems.
+  - type: dropdown
+    id: server
+    attributes:
+      label: Where does the LivePlay server run?
+      options:
+        - On the same computer
+        - On another computer
+        - Not sure
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Paste or attach any relevant logs. Remove passwords and tokens first.

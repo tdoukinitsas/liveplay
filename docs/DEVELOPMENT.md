@@ -99,4 +99,4 @@ Use `default` instead of `vs2022` for the Ninja build. There are seventeen regis
 - Keep DSP display math consistent with the corresponding server implementation.
 - Update the API catalog when externally observable protocol behavior changes.
 - Use targeted unit checks for deterministic logic and audio E2Es for routing/timing claims.
-- Release automation watches root package version changes. Review [build scripts](../scripts/README.md) before bumping versions.
+- Release automation watches root package version changes, so leave the version alone in pull requests. See [Making a release](https://github.com/tdoukinitsas/liveplay/wiki/Making-a-release) and the [build scripts](../scripts/README.md).
