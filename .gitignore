@@ -28,7 +28,13 @@ build/
 !client/build/
 out/
 yt-dlp.exe
-.claude
+# Claude Code: only the shared configuration is committed.
+.claude/*
+!.claude/settings.json
+!.claude/skills/
+!.claude/agents/
+.claude/settings.local.json
+CLAUDE.local.md
 
 # Reference screenshots and mockups dropped at the repo root while designing.
 # Scoped to the root on purpose so genuine assets (client/public/screenshots)
